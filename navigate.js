@@ -276,7 +276,7 @@
   }
 
   // ---------- Κατάσταση πλοήγησης ----------
-  let cur = null;
+  let cur = null, lastFix = null; // lastFix: το τελευταίο στίγμα GPS της πλοήγησης (με ακρίβεια)
   // Τελευταία κατεύθυνση κίνησης (από το GPS). Κρατιέται από στάση σε στάση: όταν πατάς ✓ και ξεκινά η επόμενη
   // διαδρομή είσαι σταματημένος και το GPS δεν ξέρει προς τα πού κοιτάει το αυτοκίνητο.
   let lastHead = null; // { deg, at }
@@ -459,6 +459,7 @@
     if (pos.coords.heading != null && !isNaN(pos.coords.heading) && sp != null && sp > 1.5) { cur.heading = pos.coords.heading; lastHead = { deg: pos.coords.heading, at: Date.now() }; }
     cur.speed = sp || 0;
     cur.last = p;
+    lastFix = { lat: p.lat, lng: p.lng, acc: pos.coords.accuracy || 0, at: Date.now() };
     if (cur.onPos) cur.onPos(p);
     update(p, pos.coords.accuracy);
   }
@@ -678,6 +679,7 @@
     _setLastHeading: (deg) => { lastHead = deg == null ? null : { deg, at: Date.now() }; },
     googleRoute, _buildGoogleRoute: buildGoogleRoute, _decodePolyline: decodePolyline,
     // για δοκιμές
+    lastFix: () => lastFix,
     setCarAudio: (v) => { carAudio = carMode(v); audioUnlock(); },
     _speakable: speakable,
     _instruction: instruction, _buildRoute: buildRoute, _locate: locate, _fmtDist: fmtDist, _spokenDist: spokenDist
