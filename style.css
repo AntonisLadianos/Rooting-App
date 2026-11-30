@@ -834,3 +834,6 @@ body.kb-open .modal-sheet { margin: 0 10px calc(var(--kbpad, 0px) + 8px); width:
 .video-tap-card { background: var(--bg); color: var(--text); border-radius: 16px; padding: 16px; width: min(360px, 100%); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .video-tap-card p { margin: 0 0 12px; font-size: 16px; line-height: 1.4; }
 .video-tap-card .btn { margin-top: 6px; }
+.nav-here { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+.nav-here .ic { width: 14px; height: 14px; }

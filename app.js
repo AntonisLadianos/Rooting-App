@@ -6,7 +6,7 @@
   const PHOTON = 'https://photon.komoot.io';
   const NOMINATIM = 'https://nominatim.openstreetmap.org';
   const STORE_KEY = 'rooting.v1';
-  const APP_VERSION = '110';
+  const APP_VERSION = '111';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
   // iOS (εφαρμογή αρχικής οθόνης): μερικές φορές η σελίδα δεν φτάνει ως το κάτω άκρο της οθόνης.
@@ -964,6 +964,39 @@
       b.onclick = () => { const s = lastDoneStop(); if (!s) return; S.lastDone = null; markDone(s.id, false); toast('Η στάση επανήλθε'); startInAppNav(s); };
     });
   }
+  // Έφτασες στο ΣΩΣΤΟ σημείο ενώ το στίγμα ήταν αλλού: ένα πάτημα και το στίγμα μπαίνει εκεί που είσαι (και το θυμάται)
+  $('navHere').onclick = () => {
+    const s = navStop;
+    if (!s) return;
+    const ask = (here, acc) => {
+      const moved = Math.round(haversine(s, here));
+      const name = (s.orig || s.label || '').split(',')[0];
+      openModal('Σωστό σημείο εδώ;', `<p>Να μπει το στίγμα της <b>${esc(name)}</b> εκεί που είσαι τώρα;</p>
+        <p class="muted small">Μετακινείται ~${moved >= 1000 ? (moved / 1000).toFixed(1).replace('.', ',') + ' χλμ' : moved + ' μ'} · ακρίβεια GPS ±${acc} μ.
+        Θα το θυμάμαι: την επόμενη φορά αυτή η διεύθυνση μπαίνει κατευθείαν εδώ.</p>
+        ${acc > 40 ? '<p class="approx small">⚠️ Το GPS δεν είναι ακριβές αυτή τη στιγμή (π.χ. ανάμεσα σε κτίρια). Αν μπορείς, περίμενε λίγα δευτερόλεπτα και ξαναπάτα.</p>' : ''}
+        <button class="btn btn-primary btn-block" id="hereOk">${ic('pin')} Ναι, βάλ’ το εδώ</button>
+        <button class="btn btn-ghost btn-block" id="hereNo">Άκυρο</button>`, (b) => {
+        b.querySelector('#hereNo').onclick = closeModal;
+        b.querySelector('#hereOk').onclick = () => {
+          closeModal();
+          s.lat = here.lat; s.lng = here.lng; s.exact = true;
+          geoRemember(s.orig || s.label, { lat: here.lat, lng: here.lng, label: s.label }, true);
+          if (s.hub) rememberHub(s.hub, s.orig || s.label, { lat: here.lat, lng: here.lng, label: s.label, exact: true });
+          if (S.route) { S.route.legs = null; S.route.geometry = null; scheduleLegs(); }
+          save(); render();
+          startInAppNav(s); // ίδια στάση, νέο σημείο → «Έφτασες»
+          toast('Το στίγμα διορθώθηκε — θα το θυμάμαι');
+        };
+      });
+    };
+    // το πιο πρόσφατο στίγμα της πλοήγησης (άμεσα)· αλλιώς ρωτάμε το GPS
+    const f = RootingNav.lastFix && RootingNav.lastFix();
+    if (f && Date.now() - f.at < 10000) { ask({ lat: f.lat, lng: f.lng }, Math.round(f.acc)); return; }
+    toast('Βρίσκω την ακριβή θέση σου…');
+    navigator.geolocation.getCurrentPosition((pos) => ask({ lat: pos.coords.latitude, lng: pos.coords.longitude }, Math.round(pos.coords.accuracy || 0)),
+      () => toast('Δεν βρέθηκε η θέση σου — δοκίμασε ξανά'), { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 });
+  };
   $('navExit').onclick = () => RootingNav.stop();
   $('navMute').onclick = () => { S.settings.navMuted = RootingNav.toggleMute(); save(); };
   $('navDone').onclick = () => navFinishStop(false);

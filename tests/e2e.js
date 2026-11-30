@@ -329,6 +329,24 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
+  await test('Πλοήγηση: «Λάθος στίγμα; Βάλ’ το εδώ» μεταφέρει τη στάση εκεί που είσαι και το θυμάται', async () => {
+    const p = await page({ stops: STOPS(), route: ROUTE(['a', 'b', 'c']), settings: settings() });
+    await p.click('#btnNavNext'); await p.waitForTimeout(1500);
+    // στέκεσαι 300 μ μακριά από το (λάθος) στίγμα της στάσης a
+    await p.ctx.setGeolocation({ latitude: 35.3342, longitude: 25.1338 }); await p.waitForTimeout(800);
+    await p.click('#navHere');
+    await p.waitForSelector('#hereOk', { timeout: 8000 }).catch(async () => { throw new Error('δεν άνοιξε η επιβεβαίωση · toast: ' + await p.textContent('#toast').catch(() => '') + ' · modal: ' + await p.evaluate(() => document.getElementById('modalTitle').textContent)); });
+    expect(/Μετακινείται ~3\d\d μ/.test(await p.textContent('#modalBody')), 'δεν δείχνει πόσο μετακινείται: ' + await p.textContent('#modalBody'));
+    await p.click('#hereOk'); await p.waitForTimeout(2500);
+    const st = await stored(p);
+    const a = st.stops.find((x) => x.id === 'a');
+    expect(Math.abs(a.lat - 35.3342) < 1e-6 && Math.abs(a.lng - 25.1338) < 1e-6, 'η στάση δεν μετακινήθηκε: ' + a.lat + ',' + a.lng);
+    const geo = await p.evaluate(() => JSON.parse(localStorage.getItem('rooting.geo') || '{}'));
+    expect(Object.values(geo).some((g) => Math.abs(g.lat - 35.3342) < 1e-6 && g.fixed), 'δεν το θυμάται (μνήμη διευθύνσεων)');
+    expect(await p.evaluate(() => RootingNav.arrived()), 'δεν έδειξε «Έφτασες» στο νέο σημείο');
+    return p;
+  });
+
   await test('Πλοήγηση: αν περάσεις τη διεύθυνση χωρίς ✓, το ζουμ φεύγει και σε ακολουθεί, και στην επιστροφή ξαναφτάνεις', async () => {
     const p = await page({ stops: STOPS(), route: ROUTE(['a', 'b', 'c']), settings: settings() });
     await p.click('#btnNavNext'); await p.waitForTimeout(2000);
