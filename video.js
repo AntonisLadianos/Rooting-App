@@ -29,17 +29,39 @@
     if (v.requestVideoFrameCallback) await Promise.race([new Promise((r) => v.requestVideoFrameCallback(() => r())), new Promise((r) => setTimeout(r, 120))]);
   }
 
-  // Ανοίγει το βίντεο. Αν αποτύχει, ξαναδοκιμάζει μία φορά, και το μήνυμα λέει ΠΟΥ κόλλησε (για να το βρούμε).
+  // Ανοίγει το βίντεο.
+  //  • Πρώτα διαβάζουμε λίγο από την αρχή και το τέλος του αρχείου: όταν διαλέγεις βίντεο από τις Φωτογραφίες, το iPhone
+  //    μπορεί να το ετοιμάζει ακόμα (μετατροπή σε mp4) — έτσι περιμένουμε να είναι έτοιμο.
+  //  • Αν το iPhone δεν αρχίσει καν να το φορτώνει (ns=0: συμβαίνει την πρώτη φορά, ειδικά με μεγάλα βίντεο), ζητάμε
+  //    ένα πάτημα: μέσα στο πάτημα το iPhone επιτρέπει το φόρτωμα/αναπαραγωγή.
   async function openVideo(file) {
+    try {
+      const head = file.slice(0, 65536).arrayBuffer(), tail = file.slice(Math.max(0, file.size - 65536)).arrayBuffer();
+      await Promise.race([Promise.all([head, tail]), new Promise((r) => setTimeout(r, 30000))]);
+    } catch (e) { /* συνεχίζουμε */ }
     let last = '';
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try { return await openVideoOnce(file); } catch (e) { last = e.message || String(e); }
-      await new Promise((r) => setTimeout(r, 600));
-    }
+    try { return await openVideoOnce(file, 12000); } catch (e) { last = e.message || String(e); }
+    // δεύτερη προσπάθεια με πάτημα του χρήστη
+    try { return await tapToOpen(file); } catch (e) { last = (e.message || String(e)) + ' · πρώτη: ' + last; }
     throw new Error('Δεν ανοίγει το βίντεο [' + last + ']');
   }
+  function tapToOpen(file) {
+    return new Promise((resolve, reject) => {
+      const box = document.createElement('div');
+      box.className = 'video-tap';
+      box.innerHTML = '<div class="video-tap-card"><p>Το iPhone θέλει ένα πάτημα για να ανοίξει το βίντεο.</p><button class="btn btn-primary btn-block" type="button">Άνοιγμα βίντεο</button><button class="btn btn-ghost btn-block" type="button" data-x>Άκυρο</button></div>';
+      document.body.appendChild(box);
+      box.querySelector('[data-x]').onclick = () => { box.remove(); reject(new Error('ακυρώθηκε')); };
+      box.querySelector('.btn-primary').onclick = () => {
+        // ΣΥΓΧΡΟΝΑ μέσα στο πάτημα: δημιουργία, src, load και play (το openVideoOnce τα κάνει πριν από οποιοδήποτε await)
+        const p = openVideoOnce(file, 30000);
+        box.remove();
+        p.then(resolve, reject);
+      };
+    });
+  }
   const MEDIA_ERR = { 1: 'διακόπηκε', 2: 'δίκτυο', 3: 'αποκωδικοποίηση', 4: 'μορφή που δεν υποστηρίζεται' };
-  function openVideoOnce(file) {
+  function openVideoOnce(file, waitMs) {
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto';
     // ΜΕΣΑ στην οθόνη (σχεδόν αόρατο, κάτω από το «Κοιτάζω το βίντεο»): το iPhone δεν ζωγραφίζει καρέ για βίντεο εκτός οθόνης
@@ -60,7 +82,7 @@
         const info = `${why}, στάδιο: ${stage}, rs=${v.readyState}, ns=${v.networkState}` + (v.error ? `, σφάλμα ${v.error.code} ${MEDIA_ERR[v.error.code] || ''}` : '') + `, ${file.type || '?'} ${Math.round((file.size || 0) / 1048576)}MB`;
         done(); reject(new Error(info));
       };
-      const timer = setTimeout(() => fail('άργησε'), 30000);
+      const timer = setTimeout(() => fail('άργησε'), waitMs || 30000);
       v.addEventListener('error', () => fail('σφάλμα βίντεο'), { once: true });
       const ready = async () => {
         if (over) return;
@@ -83,6 +105,7 @@
       if (v.readyState >= 1) ready(); else v.addEventListener('loadedmetadata', ready, { once: true });
       v.src = url;
       try { v.load(); } catch (e) { /* ignore */ }
+      try { const pp = v.play(); if (pp && pp.catch) pp.catch(() => {}); } catch (e) { /* ignore */ } // ξεκινά το φόρτωμα στο iPhone
     });
   }
 
