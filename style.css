@@ -837,3 +837,11 @@ body.kb-open .modal-sheet { margin: 0 10px calc(var(--kbpad, 0px) + 8px); width:
 .nav-here { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--line);
   background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
 .nav-here .ic { width: 14px; height: 14px; }
+/* στάση με πολλούς πελάτες όπου κάποιος δεν παρέλαβε */
+.pin-partial { background: linear-gradient(135deg, var(--success) 55%, var(--danger) 55%) !important; opacity: .85; font-size: 11px; letter-spacing: -1px; }
+.num-partial { background: linear-gradient(135deg, var(--success) 55%, var(--danger) 55%) !important; color: #fff !important; font-size: 10px; letter-spacing: -1px; }
+.who-pick { display: grid; gap: 8px; margin: 8px 0 12px; }
+.who-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(127,127,127,.12); font-size: 16px; }
+.who-row input { width: 22px; height: 22px; }
+.who-row span { display: flex; flex-direction: column; }
+.who-row small { color: var(--muted); font-size: 13px; }

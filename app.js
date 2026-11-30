@@ -6,7 +6,7 @@
   const PHOTON = 'https://photon.komoot.io';
   const NOMINATIM = 'https://nominatim.openstreetmap.org';
   const STORE_KEY = 'rooting.v1';
-  const APP_VERSION = '111';
+  const APP_VERSION = '112';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
   // iOS (εφαρμογή αρχικής οθόνης): μερικές φορές η σελίδα δεν φτάνει ως το κάτω άκρο της οθόνης.
@@ -698,6 +698,7 @@
       const meta = [];
       if (eta && !s.done) meta.push(`${ic('clock')} ${fmtClock(eta.at)}`, `${fmtKm(eta.leg.distance)} · ${fmtDur(eta.leg.duration)}`);
       if (s.failed) meta.push(`<b class="fail-reason">${ic('x')} ${esc(s.failReason || 'χωρίς λόγο')}</b>`);
+      if (s.partial) meta.push(`<b class="fail-reason">${ic('x')} ${esc(failedPeople(s).map((p) => p.name).join(', '))}: ${esc(s.failReason || 'χωρίς λόγο')}</b>`);
       if (s.prio && !s.done) meta.push(`<b class="prio-badge">${s.prio === 'first' ? 'πρώτα' : 'τελευταία'}</b>`);
       if (s.exact === false && !s.done) meta.push(`<b class="approx">${ic('alert')} κατά προσέγγιση</b>`);
       if (s.pkgs > 1) meta.push(`<b class="pkg-inline">${ic('package')} ${pkgsText(s.pkgs)}</b>`);
@@ -707,7 +708,7 @@
       li.innerHTML = `
         <div class="sw-bg"><span class="sw-done">${s.done ? ic('restore') + ' Επαναφορά' : ic('check') + ' Παραδόθηκε'}</span><span class="sw-del">${ic('trash')} Διαγραφή</span></div>
         <div class="stop${s.done ? ' done' : ''}${s.failed ? ' failed' : ''}${nextStop && nextStop.id === s.id ? ' current' : ''}">
-          <span class="num${s.hub && !s.done ? ' num-' + s.hub.kind : (s.pickup && !s.done ? ' num-pickup' : (s.store && !s.done ? ' num-store' : ''))}">${s.failed ? '✗' : (s.done ? '✓' : (S.route ? i + 1 : '•'))}</span>
+          <span class="num${s.hub && !s.done ? ' num-' + s.hub.kind : (s.pickup && !s.done ? ' num-pickup' : (s.store && !s.done ? ' num-store' : ''))}${s.partial ? ' num-partial' : ''}">${s.failed ? '✗' : (s.partial ? '✓✗' : (s.done ? '✓' : (S.route ? i + 1 : '•')))}</span>
           <span class="stop-body">
             <span class="stop-title">${esc(title(s))}</span>
             ${meta.length ? `<span class="stop-meta">${meta.join('<span class="sep">·</span>')}</span>` : ''}
@@ -807,8 +808,8 @@
     list.forEach((s, i) => {
       const isNext = nextStop && nextStop.id === s.id;
       const it = {
-        lat: s.lat, lng: s.lng, text: s.failed ? '✗' : (s.done ? '✓' : (S.route ? String(i + 1) : '•')),
-        cls: s.failed ? 'pin-failed' : (s.done ? 'pin-done' : (isNext ? 'pin-next' : (s.hub ? 'pin-hub pin-' + s.hub.kind : (s.pickup ? 'pin-hub pin-pickup' : (s.store ? 'pin-hub pin-store' : ''))))), title: title(s),
+        lat: s.lat, lng: s.lng, text: s.failed ? '✗' : (s.partial ? '✓✗' : (s.done ? '✓' : (S.route ? String(i + 1) : '•'))),
+        cls: s.failed ? 'pin-failed' : (s.partial ? 'pin-done pin-partial' : (s.done ? 'pin-done' : (isNext ? 'pin-next' : (s.hub ? 'pin-hub pin-' + s.hub.kind : (s.pickup ? 'pin-hub pin-pickup' : (s.store ? 'pin-hub pin-store' : '')))))), title: title(s),
         z: isNext ? 50 : (s.done ? 1 : 10), onClick: () => stopPopup(s.id)
       };
       if (s.done) items.push(it); else pend.push({ it, s, i, isNext });
@@ -953,10 +954,13 @@
   function navFinishStop(failed) {
     const s = navStop;
     if (!s) return;
-    if (failed) markFailed(s.id); else markDone(s.id, true);
-    const next = orderedStops().find((x) => !x.done);
-    if (next) startInAppNav(next);
-    else { RootingNav.stop(); toast('🎉 Τελείωσες όλες τις στάσεις!'); setTimeout(() => maybeBackupReminder(true), 2500); }
+    const goNext = () => {
+      const next = orderedStops().find((x) => !x.done);
+      if (next) startInAppNav(next);
+      else { RootingNav.stop(); toast('🎉 Τελείωσες όλες τις στάσεις!'); setTimeout(() => maybeBackupReminder(true), 2500); }
+    };
+    if (failed) markFailed(s.id, goNext); // σε στάση με πολλούς πελάτες πρώτα «ποιος δεν παρέλαβε;»
+    else { markDone(s.id, true); goNext(); }
   }
   function renderNavUndo() {
     $('navUndo').innerHTML = undoLastHtml('undo-last');
@@ -1029,8 +1033,9 @@
     const s = S.stops.find((x) => x.id === id);
     if (!s) return;
     if (undoable) offerUndo(val ? `✓ Παραδόθηκε: ${title(s).split(',')[0]}` : 'Η στάση επανήλθε στο δρομολόγιο');
-    const wasFailed = !!s.failed;
+    const wasFailed = !!s.failed || !!s.partial;
     s.done = val; s.doneAt = val ? Date.now() : null; s.failed = false; delete s.failReason;
+    delete s.partial; (s.people || []).forEach((p) => { delete p.failed; });
     if (wasFailed) hideFailReason();
     S.lastDone = val ? { id: s.id, at: Date.now(), failed: false } : null;
     save(); render();
@@ -1040,7 +1045,53 @@
       const next = orderedStops().find((x) => !x.done);
       if (next && mv) mv.panTo(next.lat, next.lng);
       if (navigator.vibrate) navigator.vibrate(30);
+      // στάση με 2+ πελάτες: «Παραδόθηκαν και οι N» με κουμπί για την περίπτωση που κάποιος δεν παρέλαβε
+      if (multiPeople(s)) toastBtn(`✓ Παραδόθηκαν και οι ${namedPeople(s).length} πελάτες`, 'Κάποιος δεν παρέλαβε', () => chooseFailed(s, (idx) => applyFailed(s, idx)));
     }
+  }
+  // ---------- Στάση με πολλούς πελάτες: αποτυχία για κάποιους μόνο ----------
+  function failedPeople(s) { return (s.people || []).filter((p) => p.name && p.failed); }
+  function namedPeople(s) { return (s.people || []).filter((p) => p.name); }
+  function multiPeople(s) { return !!s && !s.hub && !s.pickup && namedPeople(s).length >= 2; }
+  // «Ποιος δεν παρέλαβε;» → cb(λίστα με τους δείκτες στο s.people)
+  function chooseFailed(s, cb) {
+    const pp = (s.people || []).map((p, i) => ({ p, i })).filter((x) => x.p.name);
+    openModal('Ποιος δεν παρέλαβε;', `<p class="muted small">${esc(title(s).split(',')[0])} — τσέκαρε όποιον <b>δεν</b> πήρε το δέμα του. Οι υπόλοιποι μετράνε ως παραδομένοι.</p>
+      <div class="who-pick">${pp.map(({ p, i }) => `<label class="who-row"><input type="checkbox" data-i="${i}"> <span><b>${esc(p.name)}</b><small>${pkgsText(p.pkgs || 1)}</small></span></label>`).join('')}</div>
+      <button class="btn btn-fail btn-block" id="wpOk" disabled>${ic('x')} Συνέχεια</button>
+      <button class="btn btn-ghost btn-block" id="wpAll">Κανείς δεν παρέλαβε</button>
+      <button class="btn btn-ghost btn-block" id="wpNo">Άκυρο</button>`, (b) => {
+      const sel = () => [...b.querySelectorAll('[data-i]')].filter((c) => c.checked).map((c) => +c.dataset.i);
+      b.querySelectorAll('[data-i]').forEach((c) => { c.onchange = () => { b.querySelector('#wpOk').disabled = !sel().length; }; });
+      b.querySelector('#wpOk').onclick = () => { const v = sel(); closeModal(); cb(v); };
+      b.querySelector('#wpAll').onclick = () => { closeModal(); cb(pp.map((x) => x.i)); };
+      b.querySelector('#wpNo').onclick = () => { closeModal(); cb(null); };
+    });
+  }
+  // idx = ποιοι απέτυχαν (null = ακύρωση). Όλοι → κανονική αποτυχία· κάποιοι → «μερική» (η στάση ολοκληρώνεται)
+  function applyFailed(s, idx) {
+    if (!idx) return false;
+    if (idx.length >= namedPeople(s).length) { markFailedAll(s); return true; }
+    const t = $('toast'); if (t.classList.contains('with-btn')) { t.classList.add('hidden'); t.classList.remove('with-btn'); }
+    s.done = true; s.failed = false; s.partial = true; s.doneAt = s.doneAt || Date.now(); delete s.failReason;
+    (s.people || []).forEach((p, i) => { if (idx.includes(i)) p.failed = true; else delete p.failed; });
+    S.lastDone = { id: s.id, at: Date.now(), failed: false, partial: true };
+    save(); render(); scheduleLegs();
+    if (navigator.vibrate) navigator.vibrate([20, 60, 20]);
+    askFailReason(s);
+    return true;
+  }
+  // μήνυμα με ένα κουμπί (6″)
+  function toastBtn(msg, label, fn) {
+    const t = $('toast');
+    t.innerHTML = '';
+    const span = document.createElement('span'); span.textContent = msg;
+    const b = document.createElement('button'); b.className = 'toast-btn'; b.textContent = label;
+    b.onclick = () => { t.classList.add('hidden'); t.classList.remove('with-btn'); fn(); };
+    t.appendChild(span); t.appendChild(b);
+    t.classList.remove('hidden'); t.classList.add('with-btn');
+    clearTimeout(toastT); clearTimeout(undoT); undoSnap = null;
+    undoT = setTimeout(() => { t.classList.add('hidden'); t.classList.remove('with-btn'); }, 6000);
   }
 
   // Αποτυχία παράδοσης: βγαίνει από το δρομολόγιο (χωρίς να αλλάξει η σειρά των υπολοίπων),
@@ -1061,7 +1112,7 @@
   function askFailReason(s) {
     let bar = $('reasonBar');
     if (!bar) { bar = document.createElement('div'); bar.id = 'reasonBar'; bar.className = 'reason-bar hidden'; document.body.appendChild(bar); }
-    bar.innerHTML = `<div class="rb-head"><span>${ic('x')} Λόγος αποτυχίας; <small>${esc(title(s).split(',')[0])}</small></span><button class="rb-undo">${ic('restore')} Αναίρεση</button><button class="rb-close" aria-label="Κλείσιμο">✕</button></div>
+    bar.innerHTML = `<div class="rb-head"><span>${ic('x')} Λόγος αποτυχίας; <small>${esc(s.partial ? failedPeople(s).map((p) => p.name).join(', ') : title(s).split(',')[0])}</small></span><button class="rb-undo">${ic('restore')} Αναίρεση</button><button class="rb-close" aria-label="Κλείσιμο">✕</button></div>
       <div class="rb-chips">${FAIL_REASONS.map((r) => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`;
     const hide = () => { bar.classList.add('hidden'); clearTimeout(reasonTimer); };
     bar.querySelector('.rb-close').onclick = hide;
@@ -1078,13 +1129,20 @@
   }
   function hideFailReason() { const bar = $('reasonBar'); if (bar) bar.classList.add('hidden'); clearTimeout(reasonTimer); }
 
-  function markFailed(id) {
+  // after: καλείται όταν τελειώσει η επιλογή (για την πλοήγηση: πάμε στην επόμενη)
+  function markFailed(id, after) {
     closeMapPopup();
     const s = S.stops.find((x) => x.id === id);
     if (!s) return;
+    if (multiPeople(s)) { chooseFailed(s, (idx) => { if (applyFailed(s, idx) && after) after(); }); return; }
+    markFailedAll(s);
+    if (after) after();
+  }
+  function markFailedAll(s) {
     // χωρίς ξεχωριστό μήνυμα «Αναίρεση» (κάλυπτε τους λόγους): η αναίρεση είναι μέσα στη μπάρα των λόγων
     const t = $('toast'); if (t.classList.contains('with-btn')) { t.classList.add('hidden'); t.classList.remove('with-btn'); }
     s.done = true; s.failed = true; s.doneAt = Date.now();
+    delete s.partial; (s.people || []).forEach((p) => { delete p.failed; });
     S.lastDone = { id: s.id, at: Date.now(), failed: true };
     save(); render();
     scheduleLegs();
@@ -1399,7 +1457,7 @@
       b.querySelector('#mDone').onclick = () => { persist(); markDone(s.id, !s.done, true); closeModal(); };
       bindNavLink(b.querySelector('#mNav'), s);
       const mf = b.querySelector('#mFail');
-      if (mf) mf.onclick = () => { persist(); markFailed(s.id); closeModal(); };
+      if (mf) mf.onclick = () => { persist(); closeModal(); markFailed(s.id); };
       b.querySelector('#mDel').onclick = () => { deleteStop(s.id, true); closeModal(); };
       b.querySelector('#mFix').onclick = () => { persist(); fixStopPlace(s.id); };
       b.querySelector('#mAddr').onclick = () => { persist(); changeStopAddress(s.id); };
@@ -1834,7 +1892,7 @@
     const pp = (s.people || []).filter((p) => p.name);
     if (!pp.length) return '';
     const showN = pp.length > 1 || pp.some((p) => (p.pkgs || 1) > 1);
-    return pp.map((p) => p.name + (showN ? ` (${p.pkgs || 1})` : '')).join(' · ');
+    return pp.map((p) => (s.partial ? (p.failed ? '✗ ' : '✓ ') : '') + p.name + (showN ? ` (${p.pkgs || 1})` : '')).join(' · ');
   }
 
   function reviewFound(items, depot, frames) {
@@ -2169,7 +2227,7 @@
         };
       }
       b.querySelector('#sExport').onclick = async () => {
-        const txt = orderedStops().map((s, i) => `${i + 1}. ${s.failed ? '✗ ' : (s.done ? '✓ ' : '')}${s.label}${s.failReason ? ' [' + s.failReason + ']' : ''}${s.note ? ' — ' + s.note : ''}${s.phone ? ' — ' + s.phone : ''}`).join('\n');
+        const txt = orderedStops().map((s, i) => `${i + 1}. ${s.failed ? '✗ ' : (s.partial ? '✓✗ ' : (s.done ? '✓ ' : ''))}${s.label}${s.failReason ? ' [' + s.failReason + ']' : ''}${s.note ? ' — ' + s.note : ''}${s.phone ? ' — ' + s.phone : ''}`).join('\n');
         try {
           if (navigator.share) await navigator.share({ title: 'Στάσεις', text: txt });
           else { await navigator.clipboard.writeText(txt); toast('Αντιγράφηκε'); }
@@ -2537,7 +2595,7 @@
   }
   function undoLastHtml(cls) {
     const s = lastDoneStop();
-    return s ? `<button class="btn ${cls}" data-undo-last>${ic('undo')} Αναίρεση: ${esc(title(s).split(',')[0])} <small>(${s.failed ? 'αποτυχία' : 'παραδόθηκε'})</small></button>` : '';
+    return s ? `<button class="btn ${cls}" data-undo-last>${ic('undo')} Αναίρεση: ${esc(title(s).split(',')[0])} <small>(${s.failed ? 'αποτυχία' : (s.partial ? 'μερική' : 'παραδόθηκε')})</small></button>` : '';
   }
   function bindUndoLast(root) {
     root.querySelectorAll('[data-undo-last]').forEach((b) => {
@@ -2794,18 +2852,21 @@
   // ---------- Αναφορά ημέρας ----------
   function reportData() {
     const all = orderedStops();
-    const done = all.filter((x) => x.done && !x.failed), fail = all.filter((x) => x.failed), pend = all.filter((x) => !x.done);
-    const pk = (x) => (x.pickup ? 0 : (x.pkgs || 1));
+    const done = all.filter((x) => x.done && !x.failed), fail = all.filter((x) => x.failed || x.partial), pend = all.filter((x) => !x.done);
+    // μερική στάση: τα δέματα όσων παρέλαβαν μετράνε στα παραδομένα, των υπολοίπων στις αποτυχίες
+    const fpk = (x) => failedPeople(x).reduce((a, p) => a + (p.pkgs || 1), 0);
+    const pk = (x) => (x.pickup ? 0 : (x.partial ? Math.max(0, (x.pkgs || 1) - fpk(x)) : (x.pkgs || 1)));
+    const pkF = (x) => (x.partial ? fpk(x) : pk(x));
     const times = all.filter((x) => x.done && x.doneAt).map((x) => x.doneAt).sort((a, b) => a - b);
     const byReason = new Map();
     fail.forEach((x) => { const r = x.failReason || 'χωρίς λόγο'; if (!byReason.has(r)) byReason.set(r, []); byReason.get(r).push(x); });
-    return { all, done, fail, pend, pkDone: done.reduce((a, x) => a + pk(x), 0), pkFail: fail.reduce((a, x) => a + pk(x), 0),
+    return { all, done, fail, pend, pkDone: done.reduce((a, x) => a + pk(x), 0), pkFail: fail.reduce((a, x) => a + pkF(x), 0),
       pickups: done.filter((x) => x.pickup), first: times[0], last: times[times.length - 1], byReason };
   }
   function fmtSpan(ms) { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)}ω ${m % 60}'` : `${m}'`; }
   function reportText(r) {
     const d = new Date().toLocaleDateString('el-GR', { weekday: 'long', day: 'numeric', month: 'numeric' });
-    const line = (x) => '  • ' + title(x).split(',').slice(0, 2).join(',') + (whoText(x) ? ' — ' + whoText(x) : '');
+    const line = (x) => '  • ' + title(x).split(',').slice(0, 2).join(',') + (x.partial ? ' — ' + failedPeople(x).map((p) => p.name).join(', ') + ' (μόνο)' : (whoText(x) ? ' — ' + whoText(x) : ''));
     const out = [`Αναφορά ${d}`, '',
       `✓ Παραδόθηκαν: ${r.done.length} στάσεις (${r.pkDone} δέματα)`,
       `✗ Αποτυχίες: ${r.fail.length} στάσεις (${r.pkFail} δέματα)`];
@@ -2819,11 +2880,11 @@
   function openReport() {
     const r = reportData();
     if (!r.all.length) { toast('Δεν υπάρχουν στάσεις σήμερα'); return; }
-    const rows = (xs) => xs.map((x) => `<li><b>${esc(title(x).split(',')[0])}</b>${whoText(x) ? `<small>${esc(whoText(x))}</small>` : ''}</li>`).join('');
+    const rows = (xs) => xs.map((x) => { const w = x.partial ? failedPeople(x).map((p) => p.name).join(', ') + ' (μόνο αυτός/ή)' : whoText(x); return `<li><b>${esc(title(x).split(',')[0])}</b>${w ? `<small>${esc(w)}</small>` : ''}</li>`; }).join('');
     openModal('Αναφορά ημέρας', `
       <div class="rep-tiles">
         <div class="rep-tile ok"><b>${r.done.length}</b><span>παραδόθηκαν</span><small>${r.pkDone} δέματα</small></div>
-        <div class="rep-tile bad"><b>${r.fail.length}</b><span>αποτυχίες</span><small>${r.pkFail} δέματα</small></div>
+        <div class="rep-tile bad"><b>${r.fail.length}</b><span>αποτυχίες${r.fail.some((x) => x.partial) ? ' <small>(και μερικές)</small>' : ''}</span><small>${r.pkFail} δέματα</small></div>
         <div class="rep-tile"><b>${r.pend.length}</b><span>εκκρεμούν</span><small>${r.first ? fmtClock(r.first) + '–' + fmtClock(r.last) : '&nbsp;'}</small></div>
       </div>
       ${r.first ? `<p class="muted small">Από την πρώτη ως την τελευταία ολοκλήρωση: <b>${fmtSpan(r.last - r.first)}</b>${r.pickups.length ? ` · ${r.pickups.length} παραλαβές από κατάστημα` : ''}</p>` : ''}
