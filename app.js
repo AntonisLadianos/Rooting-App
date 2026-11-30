@@ -969,6 +969,7 @@
     const s = navStop;
     if (!s) return;
     const ask = (here, acc) => {
+      $('toast').classList.add('hidden'); // το «Βρίσκω τη θέση σου…» να μη σκεπάζει το κουμπί
       const moved = Math.round(haversine(s, here));
       const name = (s.orig || s.label || '').split(',')[0];
       openModal('Σωστό σημείο εδώ;', `<p>Να μπει το στίγμα της <b>${esc(name)}</b> εκεί που είσαι τώρα;</p>
