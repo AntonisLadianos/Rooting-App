@@ -347,6 +347,47 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
+  await test('Στάση με 2 πελάτες: αποτυχία μόνο για τον έναν (λίστα/αναφορά), και «Κάποιος δεν παρέλαβε» μετά το ✓', async () => {
+    const two = (id, lat, lng) => mk(id, lat, lng, { pkgs: 5, people: [{ name: 'Πελάτης Α', phone: '6900000011', pkgs: 4 }, { name: 'Πελάτης Β', phone: '6900000012', pkgs: 1 }] });
+    const st = [two('a', 35.3315, 25.1338), mk('b', 35.3246, 25.1227), two('c', 35.3350, 25.1150)];
+    const p = await page({ stops: st, route: ROUTE(['a', 'b', 'c']), settings: settings() });
+    // 1) Αποτυχία από την κάρτα «Επόμενη»: ρωτάει ποιος
+    await p.click('#btnFailNext'); await p.waitForSelector('.who-row', { timeout: 3000 });
+    await p.check('.who-row input[data-i="1"]'); await p.click('#wpOk');
+    await p.waitForSelector('#reasonBar:not(.hidden)', { timeout: 3000 }); await p.click('#reasonBar [data-r="Απών"]'); await p.waitForTimeout(200);
+    let a = (await stored(p)).stops.find((x) => x.id === 'a');
+    expect(a.done && a.partial && !a.failed && a.people[1].failed && !a.people[0].failed && a.failReason === 'Απών', 'λάθος κατάσταση: ' + JSON.stringify(a));
+    const row = await p.evaluate(() => [...document.querySelectorAll('#doneList li, #done li, .stop-row')].map((l) => l.textContent).find((t) => /Πελάτης Β/.test(t) && /Απών/.test(t)) || '');
+    expect(/✗ Πελάτης Β/.test(row) && /✓ Πελάτης Α/.test(row), 'η λίστα δεν δείχνει ποιος απέτυχε: ' + row);
+    // αναφορά: 4 δέματα παραδόθηκαν, 1 απέτυχε
+    const rep = await p.evaluate(() => { const r = document.getElementById('btnReport'); r.click(); return document.getElementById('modalBody').textContent; });
+    expect(/4 δέματα/.test(rep) && /1 δέματα|1 δέμα/.test(rep), 'αναφορά: ' + rep.slice(0, 200));
+    await p.evaluate(() => document.querySelector('#modal [data-close]').click());
+    // 2) ✓ στη στάση c και μετά «Κάποιος δεν παρέλαβε»
+    await p.click('#btnDoneNext'); await p.click('#btnDoneNext').catch(() => {});
+    await p.waitForSelector('#toast .toast-btn', { timeout: 3000 });
+    const tb = await p.textContent('#toast');
+    expect(/Παραδόθηκαν και οι 2/.test(tb), 'μήνυμα: ' + tb);
+    await p.click('#toast .toast-btn'); await p.waitForSelector('.who-row', { timeout: 3000 });
+    await p.check('.who-row input[data-i="0"]'); await p.click('#wpOk'); await p.waitForTimeout(300);
+    const c = (await stored(p)).stops.find((x) => x.id === 'c');
+    expect(c.partial && c.people[0].failed && !c.people[1].failed, 'η «Αλλαγή» μετά το ✓ δεν δούλεψε: ' + JSON.stringify(c));
+    return p;
+  });
+
+  await test('Πλοήγηση: ✗ σε στάση με 2 πελάτες ρωτάει ποιος και μετά πάει στην επόμενη', async () => {
+    const two = (id, lat, lng) => mk(id, lat, lng, { pkgs: 2, people: [{ name: 'Πελάτης Α', phone: '6900000011', pkgs: 1 }, { name: 'Πελάτης Β', phone: '6900000012', pkgs: 1 }] });
+    const p = await page({ stops: [two('a', 35.3315, 25.1338), mk('b', 35.3246, 25.1227)], route: ROUTE(['a', 'b']), settings: settings() });
+    await p.click('#btnNavNext'); await p.waitForTimeout(1500);
+    await p.click('#navFailMan'); await p.waitForSelector('.who-row', { timeout: 3000 });
+    expect(/Στάση a/.test(await p.textContent('#navDest')), 'πήγε στην επόμενη πριν απαντήσει');
+    await p.check('.who-row input[data-i="0"]'); await p.click('#wpOk'); await p.waitForTimeout(1500);
+    expect(/Στάση b/.test(await p.textContent('#navDest')), 'δεν πήγε στην επόμενη στάση');
+    const a = (await stored(p)).stops.find((x) => x.id === 'a');
+    expect(a.partial && a.people[0].failed, 'δεν σώθηκε η μερική: ' + JSON.stringify(a));
+    return p;
+  });
+
   await test('Πλοήγηση: αν περάσεις τη διεύθυνση χωρίς ✓, το ζουμ φεύγει και σε ακολουθεί, και στην επιστροφή ξαναφτάνεις', async () => {
     const p = await page({ stops: STOPS(), route: ROUTE(['a', 'b', 'c']), settings: settings() });
     await p.click('#btnNavNext'); await p.waitForTimeout(2000);
