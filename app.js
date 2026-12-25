@@ -323,7 +323,7 @@
   const STREET_TYPES = ['street_address', 'premise', 'subpremise', 'establishment', 'point_of_interest', 'route', 'intersection', 'street_number', 'plus_code'];
   function coarse(g) { return !!(g && g.google && !(g.types || []).some((t) => STREET_TYPES.includes(t))); }
   function hasStreetNo(q) { const f = String(q).split(',')[0]; return /\p{L}{3,}/u.test(f) && /\d/.test(f.replace(/\b\d{3}\s?\d{2}\b/, '')); }
-  // καθάρισμα σκουπιδιών από την ανάγνωση: «ΔΟΚΙΜΑΣΤΙΚΉΣ 31 ΝΕΑ ΑΛΙΚΑΡΝΑΣΣΟΣ I» -> «ΔΟΚΙΜΑΣΤΙΚΗΣ 31, ΝΕΑ ΑΛΙΚΑΡΝΑΣΣΟΣ»
+  // καθάρισμα σκουπιδιών από την ανάγνωση: «ΔΟΚΙΜΑΣΤΙΚΉΣ 12 ΝΕΑ ΑΛΙΚΑΡΝΑΣΣΟΣ I» -> «ΔΟΚΙΜΑΣΤΙΚΗΣ 12, ΝΕΑ ΑΛΙΚΑΡΝΑΣΣΟΣ»
   function cleanQuery(q) {
     return String(q)
       .replace(/[\p{Lu}]+/gu, (w) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')) // τόνοι σε ΚΕΦΑΛΑΙΑ

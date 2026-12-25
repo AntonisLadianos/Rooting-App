@@ -238,7 +238,7 @@
   }
 
   function digitsCount(s) { return (s.match(/\d/g) || []).length; }
-  function isPhoneLine(s) { return digitsCount(s) >= 10 && !isCode(s) && RE_PHONE.test(s.replace(/[\s-]/g, '')); } // όχι κωδικός «IPG - 2800000000"
+  function isPhoneLine(s) { return digitsCount(s) >= 10 && !isCode(s) && RE_PHONE.test(s.replace(/[\s-]/g, '')); } // όχι κωδικός «AB1 - 2800000000"
   function normPhone(s) {
     const d = s.replace(/\D/g, '');
     const m = d.match(/(?:0030|30)?([26]\d{9})$/) || d.match(/([26]\d{9})/);

@@ -55,7 +55,7 @@
   function parseQuery(q) {
     const parts = String(q).split(',').map((x) => x.trim()).filter(Boolean);
     const first = parts[0] || '';
-    // ο αριθμός είναι ο τελευταίος στο πρώτο κομμάτι («62 Μαρτύρων 1» -> 100)
+    // ο αριθμός είναι ο τελευταίος στο πρώτο κομμάτι («62 Μαρτύρων 1» -> 1)
     // (αγνοούμε αριθμό στην αρχή, π.χ. «62 Μαρτύρων», «25ης Αυγούστου»)
     const nums = [...first.matchAll(/\s(\d{1,4}\p{L}?)(?=\s|$)/gu)];
     const numM = nums.length ? nums[nums.length - 1] : null;
