@@ -64,7 +64,11 @@ const settings = (x) => Object.assign({ navApp: 'inapp', serviceMin: 3, guide: {
 const idle = (p) => p.waitForFunction(() => document.getElementById('busy').classList.contains('hidden'), null, { timeout: 20000 });
 const stored = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('rooting.v1')));
 
+// E2E_SHARD=1/3 node tests/e2e.js → τρέχει το 1/3 των δοκιμών (για παράλληλη εκτέλεση). Χωρίς αυτό, τρέχουν όλες.
+const [SHARD, SHARDS] = (process.env.E2E_SHARD || '1/1').split('/').map(Number);
+let testNo = 0;
 async function test(name, fn) {
+  if (testNo++ % SHARDS !== SHARD - 1) return;
   let p = null;
   try {
     p = await fn();
@@ -571,6 +575,64 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     const r = await p.evaluate(() => { const i = document.getElementById('pSearch').getBoundingClientRect(), m = document.querySelector('.modal-sheet').getBoundingClientRect(), bd = document.querySelector('.modal-backdrop').getBoundingClientRect(); return { inpBottom: i.bottom, sheetBottom: m.bottom, bdTop: bd.top, bdBottom: bd.bottom, vh: innerHeight }; });
     expect(r.sheetBottom <= kbTop + 1 && r.sheetBottom >= kbTop - 30 && r.inpBottom <= kbTop, 'το παράθυρο δεν κάθεται ακριβώς πάνω από το πληκτρολόγιο: ' + JSON.stringify(r) + ' πληκτρολόγιο από ' + kbTop);
     expect(r.bdTop <= 0 && r.bdBottom >= r.vh - 1, 'το σκοτεινό φόντο δεν καλύπτει όλη την οθόνη (φαίνεται ο χάρτης από πίσω)');
+    return p;
+  });
+
+  // ---------- demo (?demo) ----------
+  // ανοίγει το demo σε κινητό που έχει ήδη δεδομένα δουλειάς, και επιστρέφει τη σελίδα
+  const REAL = { 'rooting.v1': JSON.stringify({ stops: STOPS(), route: null, settings: settings({ googleKey: 'ΚΛΕΙΔΙ-ΔΟΥΛΕΙΑΣ' }) }), 'rooting.geo': '{"dokimi":{"lat":1,"lng":2,"fixed":1}}' };
+  const demoPage = async () => {
+    const p = await page(null);
+    await p.evaluate((r) => { localStorage.clear(); sessionStorage.clear(); Object.entries(r).forEach(([k, v]) => localStorage.setItem(k, v)); }, REAL);
+    p.reqs = []; p.on('request', (r) => p.reqs.push(r.url()));
+    await p.goto(base + '/index.html?demo'); await p.waitForSelector('#demoCard [data-d="go"]');
+    return p;
+  };
+  const demoState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('rooting.demo.v1')));
+
+  await test('Demo: δεν διαβάζει ούτε αλλάζει τα δεδομένα της δουλειάς, και δεν καλεί τη Google', async () => {
+    const p = await demoPage();
+    expect((await demoState(p)).stops.length === 12, 'δεν φόρτωσαν οι στάσεις του demo');
+    await p.click('[data-d="go"]'); await p.click('#btnOptimize'); await idle(p); await p.waitForTimeout(500);
+    expect((await demoState(p)).route.order.length === 12, 'δεν βγήκε σειρά');
+    await p.click('#btnDoneNext'); await p.waitForTimeout(300);
+    await p.reload(); await p.waitForSelector('#demoChip');
+    expect((await demoState(p)).stops.filter((x) => x.done).length === 1, 'η ανανέωση έχασε την πρόοδο');
+    const now = await p.evaluate(() => Object.fromEntries(Object.entries(localStorage)));
+    Object.keys(REAL).forEach((k) => expect(now[k] === REAL[k], 'άλλαξε το ' + k));
+    expect(Object.keys(now).every((k) => k in REAL || k.startsWith('rooting.demo.')), 'έγραψε και αλλού: ' + Object.keys(now));
+    expect(!JSON.stringify(await demoState(p)).includes('ΚΛΕΙΔΙ-ΔΟΥΛΕΙΑΣ'), 'πήρε το κλειδί της δουλειάς');
+    expect(!p.reqs.some((u) => /googleapis|gstatic/.test(u)), 'κάλεσε τη Google');
+    return p;
+  });
+
+  await test('Demo: χωρίς ?demo δεν φαίνεται πουθενά και η εφαρμογή ανοίγει τα κανονικά δεδομένα', async () => {
+    const p = await page({ stops: STOPS(), route: null, settings: settings() });
+    expect(!(await p.$('#demoChip')) && !(await p.evaluate(() => document.documentElement.classList.contains('demo'))), 'φαίνεται το demo');
+    expect(await p.textContent('#stopCount') === '3', 'λάθος στάσεις');
+    expect(await p.evaluate(() => !Object.keys(localStorage).some((k) => k.includes('demo'))), 'έγραψε κλειδιά demo');
+    return p;
+  });
+
+  await test('Demo: εικονική οδήγηση ως την άφιξη, κλειστές κλήσεις, αλλαγή γλώσσας', async () => {
+    const p = await demoPage();
+    await p.click('[data-d="lang"]'); const en = await p.textContent('#demoCard'); await p.click('[data-d="lang"]');
+    expect(en !== await p.textContent('#demoCard') && /demo/i.test(en), 'δεν άλλαξε γλώσσα');
+    await p.click('[data-d="go"]'); await p.click('#btnOptimize'); await idle(p); await p.waitForTimeout(500);
+    await p.click('#btnNavNext'); await p.waitForTimeout(1000); await p.click('#demoSpeed');
+    const tel = await p.evaluate(() => { const a = document.createElement('a'); a.href = 'tel:6900000000'; document.body.appendChild(a); const e = new MouseEvent('click', { bubbles: true, cancelable: true }); a.dispatchEvent(e); return e.defaultPrevented; });
+    expect(tel && !(await p.$eval('#demoMsg', (e) => e.classList.contains('hidden'))), 'η κλήση δεν μπλοκαρίστηκε');
+    await p.waitForFunction(() => RootingNav.arrived(), null, { timeout: 60000 });
+    return p;
+  });
+
+  await test('Demo: τα δείγματα screenshot διαβάζονται στη συσκευή και γίνονται 5 στάσεις', async () => {
+    const p = await demoPage();
+    await p.click('[data-d="shot"]'); await p.waitForSelector('#foundGo', { timeout: 90000 });
+    expect(/5 καρτέλες/.test((await p.textContent('#tallyTxt')).replace(/\s+/g, ' ')), 'διάβασε: ' + await p.textContent('#tallyTxt'));
+    await p.click('#foundGo');
+    await p.waitForFunction(() => JSON.parse(localStorage.getItem('rooting.demo.v1')).stops.length === 17, null, { timeout: 15000 });
+    expect(!p.reqs.some((u) => /photon|nominatim|googleapis/.test(u)), 'έψαξε διευθύνσεις στο internet');
     return p;
   });
 

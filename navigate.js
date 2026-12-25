@@ -680,6 +680,7 @@
     googleRoute, _buildGoogleRoute: buildGoogleRoute, _decodePolyline: decodePolyline,
     // για δοκιμές
     lastFix: () => lastFix,
+    route: () => (cur ? cur.route : null),
     setCarAudio: (v) => { carAudio = carMode(v); audioUnlock(); },
     _speakable: speakable,
     _instruction: instruction, _buildRoute: buildRoute, _locate: locate, _fmtDist: fmtDist, _spokenDist: spokenDist

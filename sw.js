@@ -5,7 +5,7 @@
 const CACHE = 'rooting-v112';
 const VENDOR = 'rooting-vendor-1';
 const SHELL = [
-  './', 'index.html', 'style.css', 'app.js', 'solver.js', 'ocr.js', 'video.js', 'geo.js', 'mapview.js', 'navigate.js', 'icons.js', 'manifest.webmanifest',
+  './', 'index.html', 'style.css', 'app.js', 'solver.js', 'ocr.js', 'video.js', 'geo.js', 'mapview.js', 'navigate.js', 'icons.js', 'demo.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png'
 ];
 self.addEventListener('install', (e) => {

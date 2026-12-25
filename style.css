@@ -845,3 +845,24 @@ body.kb-open .modal-sheet { margin: 0 10px calc(var(--kbpad, 0px) + 8px); width:
 .who-row input { width: 22px; height: 22px; }
 .who-row span { display: flex; flex-direction: column; }
 .who-row small { color: var(--muted); font-size: 13px; }
+
+/* ---- demo (?demo): μόνο όταν υπάρχει html.demo ---- */
+.demo-bar { position: fixed; left: 12px; top: calc(env(safe-area-inset-top, 0px) + 12px); z-index: 900; display: flex; gap: 6px; }
+.demo-bar button { border: 0; border-radius: 16px; padding: 8px 12px; background: #111827; color: #fff; font: 600 13px/1.2 inherit; font-family: inherit; box-shadow: 0 2px 10px rgba(0,0,0,.3); cursor: pointer; }
+#demoSpeed { display: none; }
+body.navigating #demoSpeed { display: block; }
+body.navigating .demo-bar { z-index: 1050; top: calc(env(safe-area-inset-top, 0px) + 172px); }
+.demo-panel { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.55); }
+.demo-panel.hidden, .demo-msg.hidden { display: none; }
+.demo-card { background: var(--bg); color: var(--text); border-radius: 18px; padding: 18px; width: min(420px, 100%); max-height: 100%; overflow-y: auto; line-height: 1.45; }
+.demo-card h2 { margin: 0; font-size: 20px; }
+.demo-card ol { margin: 0 0 14px; padding-left: 20px; }
+.demo-card li { margin-bottom: 6px; }
+.demo-card .btn + .btn { margin-top: 8px; }
+.demo-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.demo-sub { margin: 6px 0 12px; font-size: 13px; color: var(--muted); }
+.demo-msg { position: fixed; left: 16px; right: 16px; bottom: 100px; z-index: 1300; margin: auto; width: fit-content; max-width: 360px; padding: 12px 14px; border-radius: 12px; background: #111827; color: #fff; font-size: 14px; }
+/* δεν έχουν νόημα στο demo: κλειδί Google και άνοιγμα στο Google Maps του κινητού */
+.demo #btnGuide, .demo .google-card, .demo #btnFullRoute { display: none; }
+.demo .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (orientation: landscape) and (max-height: 560px) { body:not(.navigating) .demo-bar { left: auto; right: calc(env(safe-area-inset-right, 0px) + 76px); } }

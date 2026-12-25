@@ -5,7 +5,9 @@
   const OSRM = 'https://router.project-osrm.org';
   const PHOTON = 'https://photon.komoot.io';
   const NOMINATIM = 'https://nominatim.openstreetmap.org';
-  const STORE_KEY = 'rooting.v1';
+  // ?demo: άλλα κλειδιά αποθήκευσης, ώστε το demo να μην διαβάζει και να μην γράφει ΠΟΤΕ τα δεδομένα της δουλειάς (βλ. demo.js)
+  const DEMO = /[?&]demo\b/.test(location.search);
+  const STORE_KEY = DEMO ? 'rooting.demo.v1' : 'rooting.v1';
   const APP_VERSION = '112';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
@@ -327,7 +329,7 @@
   function cleanQuery(q) {
     return String(q)
       .replace(/[\p{Lu}]+/gu, (w) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')) // τόνοι σε ΚΕΦΑΛΑΙΑ
-      .replace(/ΥΥ/g, 'Υ')                                     // «ΔΟΚΙΜΑΣΤΙΚΉΣ»
+      .replace(/ΥΥ/g, 'Υ')                                     // «ΔΟΚΙΜΑΣΤΥΎ»
       .replace(/(^|,|(?<!\d)\s)[\p{L}](?=[\s,]|$)/gu, '$1')  // μονά γράμματα «I», «ο» (όχι «20 Β»)
       .replace(/(^|,)\s*0\s*(?=,|$)/g, '$1').replace(/\s0(?=\s*,)/g, '') // «Νεα αλικαρνασσος 0,»
       .replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
@@ -335,7 +337,7 @@
   // ---------- Μνήμη διευθύνσεων ----------
   // Θυμόμαστε κάθε διεύθυνση που βρέθηκε ΑΚΡΙΒΩΣ και κάθε θέση που διόρθωσε ο χρήστης: την επόμενη φορά
   // μπαίνει αμέσως, χωρίς αναζήτηση. Οι «κατά προσέγγιση» δεν αποθηκεύονται (για να ξαναψαχτούν).
-  const GEO_KEY = 'rooting.geo', GEO_MAX = 4000;
+  const GEO_KEY = DEMO ? 'rooting.demo.geo' : 'rooting.geo', GEO_MAX = 4000;
   let geoMem = null;
   function geoLoad() { if (!geoMem) { try { geoMem = JSON.parse(localStorage.getItem(GEO_KEY) || '{}'); } catch (e) { geoMem = {}; } } return geoMem; }
   function geoKey(q) { return RootingOCR.key(cleanQuery(q) || q); }
