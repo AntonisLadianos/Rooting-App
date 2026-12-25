@@ -626,6 +626,15 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
+  await test('Demo: η σελίδα demo/ δείχνει κινητό στον υπολογιστή, και στο κινητό πάει κατευθείαν στην εφαρμογή', async () => {
+    const p = await page(null);
+    await p.goto(base + '/demo/index.html'); await p.waitForURL(/\?demo$/); await p.waitForSelector('#demoChip', { state: 'attached' });
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.goto(base + '/demo/index.html'); await p.frameLocator('iframe').locator('[data-d="go"]').click();
+    expect(/\/demo\/index/.test(p.url()), 'ο υπολογιστής έφυγε από τη σελίδα');
+    return p;
+  });
+
   await test('Demo: τα δείγματα screenshot διαβάζονται στη συσκευή και γίνονται 5 στάσεις', async () => {
     const p = await demoPage();
     await p.click('[data-d="shot"]'); await p.waitForSelector('#foundGo', { timeout: 90000 });
