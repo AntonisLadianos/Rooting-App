@@ -586,9 +586,67 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
+  await test('Σημείωση διεύθυνσης: γράφεται στην πλοήγηση, φαίνεται παντού, και επιστρέφει την επόμενη μέρα', async () => {
+    const at = (id, place, lat, lng) => mk(id, lat, lng, { label: place, orig: place });
+    const p = await page({ stops: [at('a', 'Δοκιμαστική 10, Ηράκλειο 71201', 35.3315, 25.1338), at('b', 'Φανταστική 5, Ηράκλειο', 35.3246, 25.1227)], route: ROUTE(['a', 'b']), settings: settings() });
+    await p.click('#btnNavNext'); await p.waitForTimeout(800);
+    await p.click('#navNoteAdd'); await p.fill('#pnText', 'πίσω πόρτα <2>'); await p.click('#pnOk');
+    expect(/πίσω πόρτα <2>/.test(await p.textContent('#navNote')) && await p.evaluate(() => RootingNav.active()), 'δεν φαίνεται στην πλοήγηση');
+    await p.click('#navNote'); expect(await p.inputValue('#pnText') === 'πίσω πόρτα <2>', 'το πάτημα στη σημείωση δεν την ανοίγει'); await p.click('#pnOk');
+    await p.click('#navExit'); await p.waitForTimeout(300);
+    expect(/πίσω πόρτα/.test(await p.textContent('#nextPlaceNote')), 'δεν φαίνεται στην «Επόμενη»');
+    // επόμενη μέρα: νέες στάσεις. Ίδια διεύθυνση γραμμένη αλλιώς → ναι· ίδια οδός/αριθμός σε άλλη πόλη → όχι
+    const next = [at('x', 'ΔΟΚΙΜΑΣΤΙΚΗ 10, Ηρακλειο', 35.3316, 25.1339), at('y', 'Δοκιμαστική 10, Μάλια', 35.2850, 25.4600), at('z', 'Δοκιμαστική 12, Ηράκλειο', 35.3315, 25.1338)];
+    await p.evaluate((st) => { const s = JSON.parse(localStorage['rooting.v1']); s.stops = st; s.route = null; localStorage['rooting.v1'] = JSON.stringify(s); }, next);
+    await p.reload(); await p.waitForTimeout(900);
+    const rows = await p.$$eval('#stops li', (a) => Object.fromEntries(a.map((li) => [li.dataset.id, /πίσω πόρτα/.test(li.textContent)])));
+    expect(rows.x && !rows.y && !rows.z, 'λάθος ταίριασμα: ' + JSON.stringify(rows));
+    // σβήσιμο
+    await p.evaluate(() => document.querySelector('#stops li[data-id="x"] .stop').click()); await p.waitForSelector('#mPlaceNote');
+    await p.fill('#mPlaceNote', ''); await p.dispatchEvent('#mPlaceNote', 'change');
+    expect(await p.evaluate(() => localStorage['rooting.notes']) === '{}', 'δεν σβήστηκε');
+    return p;
+  });
+
+  await test('Γεμάτη μνήμη: ελευθερώνει χώρο και σώζει, κρατά τις διορθώσεις, και αλλιώς προειδοποιεί', async () => {
+    const p = await page({ stops: STOPS(), route: ROUTE(['a', 'b', 'c']), settings: settings() });
+    await p.evaluate(() => { const g = { diorthosi1: { lat: 1, lng: 2, label: 'δ', t: 0, fixed: 1 } }; for (let i = 0; i < 400; i++) g['palia' + i] = { lat: 1, lng: 2, label: 'παλιά', t: i, fixed: 0 }; localStorage['rooting.geo'] = JSON.stringify(g); });
+    await p.reload(); await p.waitForTimeout(900);
+    // όριο λίγο πιο κάτω από όσο πιάνουν τώρα τα δεδομένα
+    await p.evaluate(() => {
+      const real = Storage.prototype.setItem, used = (skip) => Object.keys(localStorage).reduce((n, k) => n + (k === skip ? 0 : localStorage[k].length), 0);
+      window.__cap = used() - 5000;
+      Storage.prototype.setItem = function (k, v) { if (this === localStorage && used(k) + v.length > window.__cap) throw new DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); };
+    });
+    await p.click('#btnDoneNext'); await p.waitForTimeout(200);
+    expect((await stored(p)).stops.find((x) => x.id === 'a').done, 'η παράδοση δεν σώθηκε');
+    const g = await p.evaluate(() => JSON.parse(localStorage['rooting.geo']));
+    expect(g.diorthosi1 && !g.palia0 && g.palia399, 'δεν ελευθέρωσε σωστά');
+    expect(!(await p.$('#saveWarn')), 'προειδοποίησε χωρίς λόγο');
+    await p.evaluate(() => { window.__cap = 0; }); await p.click('#btnDoneNext');
+    expect(/ΔΕΝ σώζονται/.test(await p.textContent('#saveWarn')), 'δεν προειδοποίησε');
+    await p.evaluate(() => { window.__cap = 1e9; }); await p.click('#btnDoneNext');
+    expect(!(await p.$('#saveWarn')) && (await stored(p)).stops.every((x) => x.done), 'δεν συνήλθε όταν άδειασε χώρος');
+    return p;
+  });
+
+  await test('Ενημέρωση: περιμένει να τελειώσει η πλοήγηση ή το ανοιχτό παράθυρο, και μετά γίνεται', async () => {
+    const p = await page({ stops: STOPS(), route: ROUTE(['a', 'b', 'c']), settings: settings() });
+    let loads = 0; p.on('load', () => loads++);
+    await p.ctx.route(/version\.json/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"version":"999"}' }));
+    const back = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // γύρισες στην εφαρμογή
+    await p.click('#btnNavNext'); await p.waitForTimeout(600); await back(); await p.waitForTimeout(1500);
+    expect(!loads && await p.evaluate(() => RootingNav.active()), 'έκλεισε την πλοήγηση');
+    await p.click('#navExit'); await p.evaluate(() => document.querySelector('#stops li .stop').click()); await p.waitForSelector('#mPlaceNote');
+    await back(); await p.waitForTimeout(1500); expect(!loads, 'ανανέωσε με ανοιχτό παράθυρο');
+    await p.evaluate(() => document.querySelector('#modal [data-close]').click()); await back(); await p.waitForTimeout(2000);
+    expect(loads === 1, 'δεν ενημερώθηκε όταν ήταν ελεύθερη: ' + loads);
+    return p;
+  });
+
   // ---------- demo (?demo) ----------
   // ανοίγει το demo σε κινητό που έχει ήδη δεδομένα δουλειάς, και επιστρέφει τη σελίδα
-  const REAL = { 'rooting.v1': JSON.stringify({ stops: STOPS(), route: null, settings: settings({ googleKey: 'ΚΛΕΙΔΙ-ΔΟΥΛΕΙΑΣ' }) }), 'rooting.geo': '{"dokimi":{"lat":1,"lng":2,"fixed":1}}' };
+  const REAL = { 'rooting.v1': JSON.stringify({ stops: STOPS(), route: null, settings: settings({ googleKey: 'ΚΛΕΙΔΙ-ΔΟΥΛΕΙΑΣ' }) }), 'rooting.geo': '{"dokimi":{"lat":1,"lng":2,"fixed":1}}', 'rooting.notes': '{"dokimi":[]}' };
   const demoPage = async () => {
     const p = await page(null);
     await p.evaluate((r) => { localStorage.clear(); sessionStorage.clear(); Object.entries(r).forEach(([k, v]) => localStorage.setItem(k, v)); }, REAL);

@@ -8,7 +8,7 @@
   // ?demo: άλλα κλειδιά αποθήκευσης, ώστε το demo να μην διαβάζει και να μην γράφει ΠΟΤΕ τα δεδομένα της δουλειάς (βλ. demo.js)
   const DEMO = /[?&]demo\b/.test(location.search);
   const STORE_KEY = DEMO ? 'rooting.demo.v1' : 'rooting.v1';
-  const APP_VERSION = '114';
+  const APP_VERSION = '115';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
   // iOS (εφαρμογή αρχικής οθόνης): μερικές φορές η σελίδα δεν φτάνει ως το κάτω άκρο της οθόνης.
@@ -54,8 +54,30 @@
     } catch (e) { /* ignore */ }
     return JSON.parse(JSON.stringify(defaults));
   }
+  // Αν η μνήμη της εφαρμογής γεμίσει, η εγγραφή αποτυγχάνει. Ελευθερώνουμε χώρο από ό,τι ξαναβρίσκεται μόνο του
+  // (παλιές διευθύνσεις που δεν διόρθωσε ο χρήστης, η γραμμή της διαδρομής) και αλλιώς το λέμε καθαρά — ποτέ σιωπηλά.
+  function writeStore(key, text) { try { localStorage.setItem(key, text); return true; } catch (e) { return false; } }
+  function writeOrFree(key, make) {
+    let ok = writeStore(key, make());
+    for (let i = 0; !ok && i < 8 && geoTrim(); i++) ok = writeStore(key, make());
+    return ok;
+  }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
+    const ok = writeOrFree(STORE_KEY, () => JSON.stringify(S)) ||
+      // χωρίς τη γραμμή στον χάρτη: ξαναϋπολογίζεται στο επόμενο άνοιγμα
+      (!!S.route && writeStore(STORE_KEY, JSON.stringify(Object.assign({}, S, { route: Object.assign({}, S.route, { legs: null, geometry: null }) }))));
+    saveWarn(!ok);
+    return ok;
+  }
+  function saveWarn(on) {
+    let w = $('saveWarn');
+    if (!on) { if (w) w.remove(); return; }
+    if (w) return;
+    w = document.createElement('button');
+    w.id = 'saveWarn'; w.className = 'save-warn'; w.type = 'button';
+    w.textContent = '⚠️ Η μνήμη του κινητού γέμισε: οι αλλαγές ΔΕΝ σώζονται. Πάτα εδώ για αντίγραφο.';
+    w.onclick = () => doBackup();
+    document.body.appendChild(w);
   }
 
   const $ = (id) => document.getElementById(id);
@@ -350,7 +372,46 @@
     m[k] = { lat: r.lat, lng: r.lng, label: r.label, t: Date.now(), fixed: fixed ? 1 : 0 };
     const ks = Object.keys(m);
     if (ks.length > GEO_MAX) ks.sort((a, b) => (m[a].fixed - m[b].fixed) || (m[a].t - m[b].t)).slice(0, ks.length - GEO_MAX).forEach((x) => delete m[x]);
-    try { localStorage.setItem(GEO_KEY, JSON.stringify(m)); } catch (e) { /* γεμάτη μνήμη: αγνοούμε */ }
+    const ok = writeOrFree(GEO_KEY, () => JSON.stringify(m));
+    if (!ok && fixed) saveWarn(true); // χάθηκε διόρθωση του χρήστη
+  }
+  // σβήνει τις μισές, παλιότερες διευθύνσεις που ΔΕΝ διόρθωσε ο χρήστης· false αν δεν έμεινε καμία
+  function geoTrim() {
+    const m = geoLoad(), ks = Object.keys(m).filter((k) => !m[k].fixed).sort((a, b) => (m[a].t || 0) - (m[b].t || 0));
+    if (!ks.length) return false;
+    ks.slice(0, Math.ceil(ks.length / 2)).forEach((k) => delete m[k]);
+    writeStore(GEO_KEY, JSON.stringify(m));
+    return true;
+  }
+  // ---------- Μόνιμες σημειώσεις ανά διεύθυνση («πίσω πόρτα, κουδούνι 2») ----------
+  // Ταιριάζουν με οδό + αριθμό ΚΑΙ (ίδια πλήρη διεύθυνση ή κοντινό σημείο): «Κνωσού 10» υπάρχει σε πολλές περιοχές.
+  const NOTES_KEY = DEMO ? 'rooting.demo.notes' : 'rooting.notes', NOTE_NEAR = 300;
+  let notesMem = null;
+  function notesLoad() { if (!notesMem) { try { notesMem = JSON.parse(localStorage.getItem(NOTES_KEY) || '{}') || {}; } catch (e) { notesMem = {}; } } return notesMem; }
+  function noteEntry(s) {
+    const xs = notesLoad()[RootingOCR.addrKey(title(s))];
+    if (!Array.isArray(xs)) return null;
+    const full = geoKey(title(s));
+    return xs.find((x) => x.k === full) || xs.find((x) => haversine(x, s) <= NOTE_NEAR) || null;
+  }
+  function placeNote(s) { const x = noteEntry(s); return x ? x.n : ''; }
+  function setPlaceNote(s, text) {
+    const n = String(text || '').trim(), k = RootingOCR.addrKey(title(s)), m = notesLoad(), old = noteEntry(s);
+    if ((old ? old.n : '') === n || !k) return;
+    const xs = (m[k] || []).filter((x) => x !== old);
+    if (n) xs.push({ n, k: geoKey(title(s)), lat: s.lat, lng: s.lng, t: Date.now() });
+    if (xs.length) m[k] = xs; else delete m[k];
+    if (!writeOrFree(NOTES_KEY, () => JSON.stringify(m))) saveWarn(true);
+  }
+  function placeNoteDialog(s, done) {
+    openModal('Σημείωση διεύθυνσης', `<p><b>${esc(title(s).split(',')[0])}</b></p>
+      <label class="field"><span>Τη θυμάμαι κάθε φορά που έχεις στάση εδώ</span><input id="pnText" type="text" maxlength="200" value="${esc(placeNote(s))}" placeholder="π.χ. πίσω πόρτα, κουδούνι 2"></label>
+      <button class="btn btn-primary btn-block" id="pnOk">Αποθήκευση</button>`, (b) => {
+      const ok = () => { setPlaceNote(s, b.querySelector('#pnText').value); closeModal(); render(); if (done) done(); };
+      b.querySelector('#pnOk').onclick = ok;
+      b.querySelector('#pnText').addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+      b.querySelector('#pnText').focus();
+    });
   }
   async function geocodeSmart(qIn, region) {
     const mem = geoRecall(qIn);
@@ -705,6 +766,7 @@
       if (s.exact === false && !s.done) meta.push(`<b class="approx">${ic('alert')} κατά προσέγγιση</b>`);
       if (s.pkgs > 1) meta.push(`<b class="pkg-inline">${ic('package')} ${pkgsText(s.pkgs)}</b>`);
       if (whoText(s)) meta.push(`${ic(s.hub || s.pickup || s.store ? 'home' : 'user')} ${esc(whoText(s))}`);
+      if (placeNote(s)) meta.push(`<b class="place-note">${ic('pin')} ${esc(placeNote(s))}</b>`);
       if (s.note) meta.push(`${ic('note')} ${esc(s.note)}`);
       if (s.phone) meta.push(`${ic('phone')} ${esc(s.phone)}`);
       li.innerHTML = `
@@ -768,6 +830,7 @@
       if (whoText(nextStop)) sub.push(whoText(nextStop));
       if (nextStop.note) sub.push(nextStop.note);
       $('nextSub').textContent = sub.join(' · ');
+      $('nextPlaceNote').innerHTML = placeNote(nextStop) ? `${ic('pin')} ${esc(placeNote(nextStop))}` : '';
       bindNavLink($('btnNavNext'), nextStop);
       $('btnDoneNext').onclick = () => markDone(nextStop.id, true, true);
       $('btnFailNext').onclick = () => markFailed(nextStop.id);
@@ -925,6 +988,7 @@
     // πελάτης(ες) και δέματα κάτω από τη διεύθυνση
     const who = (s.people || []).map((p) => p.name).filter(Boolean).join(' · ') || s.note || '';
     $('navWho').innerHTML = [who ? `<span class="who">${ic('user')} ${esc(who)}</span>` : '', s.pkgs ? `<b class="pkg-badge${s.pkgs > 1 ? ' multi' : ''}">${ic('package')} ${pkgsText(s.pkgs)}</b>` : ''].filter(Boolean).join('');
+    renderNavNote(s);
     // επόμενες στάσεις πολύ κοντά σε αυτήν: «παρκάρεις μία φορά»
     const near = [];
     { const rest = orderedStops().filter((x) => !x.done && x.id !== s.id);
@@ -970,6 +1034,14 @@
       b.onclick = () => { const s = lastDoneStop(); if (!s) return; S.lastDone = null; markDone(s.id, false); toast('Η στάση επανήλθε'); startInAppNav(s); };
     });
   }
+  function renderNavNote(s) {
+    const n = placeNote(s), today = s.note && namedPeople(s).length ? s.note : '';
+    $('navNote').innerHTML = [n && `<b>${ic('pin')} ${esc(n)}</b>`, today && `<span>${ic('note')} ${esc(today)}</span>`].filter(Boolean).join('');
+    // υπάρχει ήδη: πατάς την ίδια τη σημείωση για αλλαγή (χωρίς δεύτερο κουμπί, για να μένει χώρος στον χάρτη)
+    $('navNoteAdd').innerHTML = `${ic('note')} Σημείωση`;
+    $('navNoteAdd').classList.toggle('hidden', !!n);
+  }
+  $('navNote').onclick = $('navNoteAdd').onclick = () => { const s = navStop; if (s) placeNoteDialog(s, () => { if (navStop === s) renderNavNote(s); }); };
   // Έφτασες στο ΣΩΣΤΟ σημείο ενώ το στίγμα ήταν αλλού: ένα πάτημα και το στίγμα μπαίνει εκεί που είσαι (και το θυμάται)
   $('navHere').onclick = () => {
     const s = navStop;
@@ -1321,6 +1393,7 @@
     el.innerHTML = `<div class="mp-title">${esc(title(s))}</div>
       ${s.pkgs > 1 ? `<div class="mp-note"><b>${ic('package')} ${pkgsText(s.pkgs)}</b></div>` : ''}
       ${whoText(s) ? `<div class="mp-note">${ic('user')} ${esc(whoText(s))}</div>` : ''}
+      ${placeNote(s) ? `<div class="mp-note"><b>${ic('pin')} ${esc(placeNote(s))}</b></div>` : ''}
       ${s.note ? `<div class="mp-note">${ic('note')} ${esc(s.note)}</div>` : ''}
       <div class="mp-btns">
         <a class="btn btn-primary" data-a="nav" href="${esc(url)}"${url.startsWith('http') ? ' target="_blank" rel="noopener"' : ''}>${ic('nav')}</a>
@@ -1449,12 +1522,14 @@
           <button data-p="" class="${!s.prio ? 'on' : ''}">Κανονικά</button>
           <button data-p="last" class="${s.prio === 'last' ? 'on' : ''}">Τελευταία</button>
         </div></div>` : ''}
-      <label class="field"><span>Σημείωση</span><input id="mNote" type="text" value="${esc(s.note)}" placeholder="π.χ. 3ος όροφος, κουδούνι Παπαδόπουλος"></label>
+      <label class="field"><span>Σημείωση διεύθυνσης (τη θυμάμαι και τις επόμενες φορές)</span><input id="mPlaceNote" type="text" maxlength="200" value="${esc(placeNote(s))}" placeholder="π.χ. πίσω πόρτα, κουδούνι 2"></label>
+      <label class="field"><span>Σημείωση μόνο για σήμερα</span><input id="mNote" type="text" value="${esc(s.note)}" placeholder="π.χ. θα είναι εκεί μετά τις 14:00"></label>
       <label class="field"><span>Τηλέφωνο</span><input id="mPhone" type="tel" value="${esc(s.phone)}" placeholder="69…"></label>
       ${s.phone ? `<a class="btn btn-ghost btn-block" href="tel:${esc(s.phone.replace(/\s/g, ''))}">${ic('phone')} Κλήση ${esc(s.phone)}</a>` : ''}
       <button class="btn btn-danger btn-block" id="mDel">${ic('trash')} Διαγραφή στάσης</button>`, (b) => {
-      const persist = () => { s.note = b.querySelector('#mNote').value.trim(); s.phone = b.querySelector('#mPhone').value.trim(); save(); render(); };
+      const persist = () => { setPlaceNote(s, b.querySelector('#mPlaceNote').value); s.note = b.querySelector('#mNote').value.trim(); s.phone = b.querySelector('#mPhone').value.trim(); save(); render(); };
       b.querySelector('#mNote').addEventListener('change', persist);
+      b.querySelector('#mPlaceNote').addEventListener('change', persist);
       b.querySelector('#mPhone').addEventListener('change', persist);
       b.querySelector('#mDone').onclick = () => { persist(); markDone(s.id, !s.done, true); closeModal(); };
       bindNavLink(b.querySelector('#mNav'), s);
@@ -2154,6 +2229,7 @@
           if (!confirm(`Επαναφορά αντιγράφου ${when} με ${o.state.stops.length} στάσεις;\nΌ,τι έχει τώρα η εφαρμογή θα αντικατασταθεί.`)) return;
           localStorage.setItem(STORE_KEY, JSON.stringify(o.state));
           if (o.geo && typeof o.geo === 'object') localStorage.setItem(GEO_KEY, JSON.stringify(o.geo));
+          if (o.notes && typeof o.notes === 'object') localStorage.setItem(NOTES_KEY, JSON.stringify(o.notes));
           location.reload();
         } catch (e) { toast('Το αρχείο δεν είναι αντίγραφο ασφαλείας του Rooting'); }
       };
@@ -2242,7 +2318,7 @@
   // ---------- Αντίγραφο ασφαλείας ----------
   // Σώζει στάσεις, ρυθμίσεις (και κλειδί), Locker και τη μνήμη διευθύνσεων σε ένα αρχείο (Αρχεία / iCloud).
   async function doBackup() {
-    const data = JSON.stringify({ app: 'rooting', v: 1, at: new Date().toISOString(), state: S, geo: geoLoad() });
+    const data = JSON.stringify({ app: 'rooting', v: 1, at: new Date().toISOString(), state: S, geo: geoLoad(), notes: notesLoad() });
     const name = `rooting-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const ok = (msg) => { S.settings.lastBackup = Date.now(); delete S.settings.backupSnooze; save(); toast(msg); return true; };
     try {
@@ -2926,12 +3002,20 @@
   // ---------- Αυτόματη ενημέρωση ----------
   // Η εφαρμογή στην αρχική οθόνη του iPhone κρατάει δικό της αντίγραφο. Ελέγχουμε το version.json
   // (χωρίς cache) στο άνοιγμα και κάθε φορά που επιστρέφεις στην εφαρμογή· αν άλλαξε, ανανεώνουμε.
+  let updateT = null;
+  function updateMustWait() {
+    const el = document.activeElement;
+    return RootingNav.active() || !$('busy').classList.contains('hidden') || !$('modal').classList.contains('hidden') ||
+      !!document.querySelector('.video-tap, .reason-bar:not(.hidden)') || !!(el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.value);
+  }
   async function checkForUpdate() {
     try {
       const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) return;
       const v = String((await r.json()).version);
       if (v === APP_VERSION) return;
+      // ποτέ στη μέση της δουλειάς (η ανανέωση κλείνει την πλοήγηση και χάνει όσα διαβάζονται): ξαναδοκιμάζουμε σε λίγο
+      if (updateMustWait()) { clearTimeout(updateT); updateT = setTimeout(checkForUpdate, 20000); return; }
       let tried = null;
       try { tried = sessionStorage.getItem('rooting.updatedTo'); } catch (e) { /* ignore */ }
       if (tried === v) return; // ήδη προσπαθήσαμε σε αυτή τη συνεδρία — όχι ατέρμονες ανανεώσεις

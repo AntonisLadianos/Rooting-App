@@ -866,3 +866,13 @@ body.navigating .demo-bar { z-index: 1050; top: calc(env(safe-area-inset-top, 0p
 .demo #btnGuide, .demo .google-card, .demo #btnFullRoute { display: none; }
 .demo .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (orientation: landscape) and (max-height: 560px) { body:not(.navigating) .demo-bar { left: auto; right: calc(env(safe-area-inset-right, 0px) + 76px); } }
+/* μόνιμη σημείωση διεύθυνσης */
+.place-note { color: #b45309; }
+.place-note-box { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; padding: 7px 10px; border-radius: 10px; background: rgba(245,158,11,.16); font-size: 15px; line-height: 1.35; }
+.place-note-box:empty { display: none; }
+.place-note-box .ic, .place-note .ic { width: 15px; height: 15px; vertical-align: -2px; }
+#nextPlaceNote { display: block; margin: 0 0 10px; font-weight: 700; } #nextPlaceNote:empty { display: none; }
+.nav-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.save-warn { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 1400; border: 0; border-radius: 12px; padding: 12px 14px; background: #b91c1c; color: #fff; font: inherit; font-size: 15px; font-weight: 700; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .place-note { color: #fbbf24; } }
+:root[data-theme="dark"] .place-note { color: #fbbf24; }
