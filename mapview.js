@@ -229,7 +229,16 @@
       },
       closePopup() { map.closePopup(); },
       resetNorth() {}, onRotate() {}, setTraffic() {}, canSatellite: false, setSatellite() {},
-      follow(p, heading) { const a = ahead(p, heading, 60); map.setView([a.lat, a.lng], 17, { animate: false }); }, // η ομαλή κίνηση γίνεται στο navigate.js
+      // Το στίγμα μένει πάντα στον ελεύθερο χώρο: κάτω από την πράσινη κάρτα και πάνω από το κάτω μέρος,
+      // λίγο πίσω από τη μέση ώστε να φαίνεται ο δρόμος μπροστά. (η ομαλή κίνηση γίνεται στο navigate.js)
+      follow(p, heading) {
+        const z = 17, size = map.getSize(), card = document.querySelector('.nav-top'), box = map.getContainer().getBoundingClientRect();
+        const cr = card && card.getBoundingClientRect();
+        const top = cr && cr.height ? Math.min(size.y * 0.7, Math.max(0, cr.bottom - box.top)) : 0, bottom = size.y - 20;
+        const back = Math.max(0, Math.min(62, (bottom - top) / 2 - 34)), a = (heading || 0) * Math.PI / 180;
+        const me = map.project([p.lat, p.lng], z);
+        map.setView(map.unproject([me.x + Math.sin(a) * back, me.y - ((top + bottom) / 2 + Math.cos(a) * back - size.y / 2)], z), z, { animate: false });
+      },
       unfollow() { map.setZoom(14); },
       focusOn(p, heading, zoom) { map.flyTo([p.lat, p.lng], Math.min(19, zoom || 19), { duration: 1.2 }); },
       setNavRoute(coords) {

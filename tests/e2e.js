@@ -338,7 +338,7 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     await p.click('#btnNavNext'); await p.waitForTimeout(1500);
     // στέκεσαι 300 μ μακριά από το (λάθος) στίγμα της στάσης a
     await p.ctx.setGeolocation({ latitude: 35.3342, longitude: 25.1338 }); await p.waitForTimeout(800);
-    await p.click('#navHere');
+    await p.click('#navMore'); await p.click('#navHere');
     await p.waitForSelector('#hereOk', { timeout: 8000 }).catch(async () => { throw new Error('δεν άνοιξε η επιβεβαίωση · toast: ' + await p.textContent('#toast').catch(() => '') + ' · modal: ' + await p.evaluate(() => document.getElementById('modalTitle').textContent)); });
     expect(/Μετακινείται ~3\d\d μ/.test(await p.textContent('#modalBody')), 'δεν δείχνει πόσο μετακινείται: ' + await p.textContent('#modalBody'));
     await p.click('#hereOk'); await p.waitForTimeout(2500);
@@ -440,8 +440,30 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
+  for (const dev of ['iPhone 13', 'iPhone SE']) await test('Πλοήγηση: το στίγμα μου φαίνεται πάντα, όσα στοιχεία κι αν έχει η στάση (' + dev + ')', async () => {
+    const st = [mk('z', 35.3300, 25.1330, { done: true, doneAt: Date.now() }),
+      mk('a', 35.3315, 25.1338, { orig: 'Λεωφόρος Δοκιμαστικής Διαδρομής 123, Γάζι Ηράκλειο Κρήτης 71414', note: '11 πακέτα για παραλαβή', phone: '6900000001', people: [{ name: 'Demo Store (ΔΟΚΙΜΑΚΗΣ ΔΟΚΙΜΑΣΤΙΚΟΣ ΔΟΚΙΜΙΟΣ)', phone: '6900000001', pkgs: 1 }] }),
+      mk('b', 35.3316, 25.1339)];
+    const p = await page({ stops: st, lastDone: { id: 'z', at: Date.now() }, route: ROUTE(['z', 'a', 'b']), settings: settings() }, dev);
+    await p.click('#btnNavNext'); await p.waitForTimeout(1800);
+    const look = () => p.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(); const me = q('.me-cone-icon'), y = me.top + me.height / 2;
+      return { ok: y > q('.nav-top').bottom && y + 10 < q('.nav-bottom').top, y: Math.round(y), top: Math.round(q('.nav-top').bottom), panel: Math.round(q('.nav-bottom').top), h: innerHeight, btns: q('.nav-btns').bottom <= innerHeight }; });
+    const small = await look();
+    expect(small.ok && small.btns, 'κλειστό: κρυμμένο στίγμα ' + JSON.stringify(small));
+    expect(small.panel > small.h * (dev === 'iPhone 13' ? 0.5 : 0.45), 'το κάτω μέρος πιάνει πάνω από τη μισή οθόνη ' + JSON.stringify(small));
+    expect(!(await p.isVisible('#navHere')), 'τα επιπλέον φαίνονται στην οδήγηση');
+    await p.click('#navMore'); await p.waitForTimeout(500);
+    expect(await p.isVisible('#navHere') && await p.isVisible('#navNear') && await p.isVisible('#navUndo [data-undo-last]'), 'δεν άνοιξαν τα επιπλέον');
+    const big = await look();
+    expect(big.btns && big.panel >= big.top, 'ανοιχτό: τα κουμπιά ή η οδηγία κρύφτηκαν ' + JSON.stringify(big));
+    if (dev === 'iPhone 13') expect(big.ok, 'ανοιχτό: κρυμμένο στίγμα ' + JSON.stringify(big));
+    await p.click('#navMore'); await p.waitForTimeout(400);
+    expect((await look()).ok, 'μετά το κλείσιμο το στίγμα χάθηκε');
+    return p;
+  });
+
   await test('Πλοήγηση στο πλάι: ο χάρτης δεν κρύβεται από τη στήλη και τα κουμπιά χωράνε', async () => {
-    const p = await page({ stops: STOPS(), route: ROUTE(['a', 'b', 'c']), settings: settings() }, 'iPhone SE landscape');
+    const p = await page({ stops: STOPS().map((x) => Object.assign(x, { note: '11 πακέτα για παραλαβή', people: [{ name: 'Demo Store (ΔΟΚΙΜΑΚΗΣ ΔΟΚΙΜΑΣΤΙΚΟΣ ΔΟΚΙΜΙΟΣ)', phone: '6900000001', pkgs: 1 }] })), route: ROUTE(['a', 'b', 'c']), settings: settings() }, 'iPhone SE landscape');
     await p.click('#btnNavNext'); await p.waitForTimeout(2000);
     const r = await p.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(); const m = q('#map'), nb = q('.nav-bottom'), bt = q('.nav-btns'); return { overlap: m.right > nb.left + 1, btns: bt.bottom <= innerHeight + 0.5 }; });
     expect(!r.overlap, 'ο χάρτης είναι κάτω από τη στήλη');
@@ -590,7 +612,7 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     const at = (id, place, lat, lng) => mk(id, lat, lng, { label: place, orig: place });
     const p = await page({ stops: [at('a', 'Δοκιμαστική 10, Ηράκλειο 71201', 35.3315, 25.1338), at('b', 'Φανταστική 5, Ηράκλειο', 35.3246, 25.1227)], route: ROUTE(['a', 'b']), settings: settings() });
     await p.click('#btnNavNext'); await p.waitForTimeout(800);
-    await p.click('#navNoteAdd'); await p.fill('#pnText', 'πίσω πόρτα <2>'); await p.click('#pnOk');
+    await p.click('#navMore'); await p.click('#navNoteAdd'); await p.fill('#pnText', 'πίσω πόρτα <2>'); await p.click('#pnOk');
     expect(/πίσω πόρτα <2>/.test(await p.textContent('#navNote')) && await p.evaluate(() => RootingNav.active()), 'δεν φαίνεται στην πλοήγηση');
     await p.click('#navNote'); expect(await p.inputValue('#pnText') === 'πίσω πόρτα <2>', 'το πάτημα στη σημείωση δεν την ανοίγει'); await p.click('#pnOk');
     await p.click('#navExit'); await p.waitForTimeout(300);

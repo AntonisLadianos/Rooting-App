@@ -8,7 +8,7 @@
   // ?demo: άλλα κλειδιά αποθήκευσης, ώστε το demo να μην διαβάζει και να μην γράφει ΠΟΤΕ τα δεδομένα της δουλειάς (βλ. demo.js)
   const DEMO = /[?&]demo\b/.test(location.search);
   const STORE_KEY = DEMO ? 'rooting.demo.v1' : 'rooting.v1';
-  const APP_VERSION = '115';
+  const APP_VERSION = '116';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
   // iOS (εφαρμογή αρχικής οθόνης): μερικές φορές η σελίδα δεν φτάνει ως το κάτω άκρο της οθόνης.
@@ -971,6 +971,36 @@
     }
   }
 
+  // Κάτω μέρος της πλοήγησης: στην οδήγηση δείχνει μόνο τα απαραίτητα, για να φαίνεται ο χάρτης.
+  // Τα υπόλοιπα (αναίρεση, «Λάθος στίγμα», σημείωση, κοντινές στάσεις) ανοίγουν με το βελάκι ή σύροντας προς τα πάνω.
+  function setNavMore(open) {
+    document.querySelector('.nav-bottom').classList.toggle('open', open);
+    $('navMore').setAttribute('aria-expanded', String(open));
+  }
+  $('navMore').onclick = () => setNavMore(!document.querySelector('.nav-bottom').classList.contains('open'));
+  (function navPanel() {
+    const nb = document.querySelector('.nav-bottom');
+    let y0 = null;
+    const scrolls = (e) => [nb, e.target.closest('.nav-dest')].some((x) => x && /auto|scroll/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight + 2);
+    nb.addEventListener('touchstart', (e) => { y0 = scrolls(e) ? null : e.touches[0].clientY; }, { passive: true });
+    nb.addEventListener('touchend', (e) => {
+      if (y0 == null) return;
+      const dy = e.changedTouches[0].clientY - y0; y0 = null;
+      if (Math.abs(dy) > 40) setNavMore(dy < 0);
+    }, { passive: true });
+    // ο χάρτης τελειώνει εκεί που αρχίζει το κάτω μέρος, όσο ψηλό κι αν είναι — αλλιώς το στίγμα κρύβεται από πίσω του
+    let last = 0;
+    const fit = () => {
+      const h = nb.offsetHeight;
+      if (!h || h === last) return;
+      last = h;
+      document.documentElement.style.setProperty('--navh', h + 'px');
+      if (mv && mv.kind === 'leaflet') mv.raw.invalidateSize({ animate: false });
+      if (window.RootingNav) RootingNav.refollow();
+    };
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(nb);
+  })();
+
   // κλείνει την καρτέλα στάσης που μπορεί να έχει μείνει ανοιχτή πάνω στον χάρτη
   function closeMapPopup() { try { if (mv) mv.closePopup(); } catch (e) { /* ignore */ } }
   function startInAppNav(s) {
@@ -978,6 +1008,7 @@
     if (driveOpen) closeDrive();
     closeModal();
     navStop = s;
+    setNavMore(false);
     stopWatch(); // στην πλοήγηση τη θέση τη δίνει το navigate.js
     if (S.settings.googleKey && S.settings.googleNav) paidGate('routes'); // στο όριο ρωτάει· ώσπου να απαντήσεις, δωρεάν διαδρομές
     $('navArrive').classList.add('hidden');

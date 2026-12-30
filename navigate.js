@@ -675,6 +675,8 @@
   });
 
   global.RootingNav = {
+    // άλλαξε το μέγεθος του χάρτη: ξαναβάλε το στίγμα στη θέση του (εκτός αν τον έχει μετακινήσει ο χρήστης)
+    refollow: () => { if (cur && cur.mv && !cur.free) recenter(); },
     start, stop, toggleMute, active: () => !!cur, arrived: () => !!(cur && cur.arrived),
     _setLastHeading: (deg) => { lastHead = deg == null ? null : { deg, at: Date.now() }; },
     googleRoute, _buildGoogleRoute: buildGoogleRoute, _decodePolyline: decodePolyline,

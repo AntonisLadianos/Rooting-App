@@ -308,7 +308,7 @@ textarea { resize: vertical; margin-bottom: 10px; }
 
 /* ---- Πλοήγηση μέσα στην εφαρμογή ---- */
 body.navigating #sheet, body.navigating #optimizeBar, body.navigating .map-ctrls { display: none !important; }
-body.navigating #map { bottom: calc(132px + var(--safe-bottom)) !important; }
+body.navigating #map { bottom: calc(var(--navh, 230px) - 20px) !important; }
 .nav { position: fixed; inset: 0; z-index: 1060; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
 .nav > * { pointer-events: auto; }
 .nav-top { margin: calc(var(--safe-top) + 8px) 10px 0; background: #0f5132; color: #fff; border-radius: 18px; padding: 14px 16px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
@@ -876,3 +876,26 @@ body.navigating .demo-bar { z-index: 1050; top: calc(env(safe-area-inset-top, 0p
 .save-warn { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 1400; border: 0; border-radius: 12px; padding: 12px 14px; background: #b91c1c; color: #fff; font: inherit; font-size: 15px; font-weight: 700; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .place-note { color: #fbbf24; } }
 :root[data-theme="dark"] .place-note { color: #fbbf24; }
+/* πλοήγηση: στην οδήγηση μόνο τα απαραίτητα· τα υπόλοιπα με το βελάκι */
+.nav-more { display: grid; place-items: center; position: absolute; top: 0; right: 4px; width: 52px; height: 44px; padding: 0; border: 0; background: none; color: var(--text); z-index: 1; }
+.nav-more svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.nav-bottom.open .nav-more svg { transform: rotate(180deg); }
+.nav-prog { padding-right: 46px; }
+.nav-bottom:not(.open) #navUndo, .nav-bottom:not(.open) .nav-tools, .nav-bottom:not(.open) .nav-near { display: none; }
+.nav-bottom:not(.open) .nav-dest-who { flex-wrap: nowrap; }
+.nav-bottom:not(.open) .nav-dest-who .who { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-bottom:not(.open) .nav-dest-who .pkg-badge { flex: none; }
+.nav-bottom:not(.open) .place-note-box > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-bottom .nav-info { margin-bottom: 8px; white-space: nowrap; }
+.nav-bottom .nav-info b { display: inline; font-size: 20px; }
+.nav-bottom .nav-info small { display: inline; margin-left: 5px; }
+@media (max-width: 360px) { .nav-bottom .nav-info small { display: none; } }
+@media not all and (orientation: landscape) and (max-height: 560px) {
+  .nav-bottom.open .nav-dest { max-height: 32vh; overflow-y: auto; } /* μικρή οθόνη: κυλάει μόνο αυτό, τα κουμπιά μένουν */
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .nav-bottom { right: 0; }
+  .nav-bottom .nav-info b { font-size: 17px; }
+  .nav-bottom .nav-info small { display: none; }
+  .nav-bottom .nav-btns { position: sticky; bottom: -10px; background: var(--bg); padding: 6px 0; }
+}
