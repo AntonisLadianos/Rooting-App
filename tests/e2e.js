@@ -504,15 +504,23 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
-  await test('Ωράριο: παραλαβή που ανοίγει αργότερα μπαίνει μετά, αν και είναι η πιο κοντινή', async () => {
-    const d = new Date(Date.now() + 45 * 60000), e = new Date(Date.now() + 120 * 60000);
-    const hm = (x) => String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0');
-    const st = [mk('p', 35.3380, 25.1435, { pickup: { name: 'Demo Store', window: hm(d) + '–' + hm(e), pkgs: 3 } }), mk('a', 35.3315, 25.1338), mk('b', 35.3290, 25.1300), mk('c', 35.3260, 25.1250)];
-    const p = await page({ stops: st, route: null, settings: settings({ serviceMin: 5 }) });
-    await p.click('#btnOptimize'); await p.waitForTimeout(300); await idle(p); await p.waitForTimeout(300);
-    const o = (await stored(p)).route.order;
-    expect(o[0] !== 'p', 'η παραλαβή μπήκε πρώτη ενώ είναι κλειστή: ' + o.join(','));
-    return p;
+  await test('Σειρά: πρώτη πάει η πιο κοντινή, και το ωράριο καταστήματος δεν αλλάζει τη σειρά', async () => {
+    const hm = (min) => { const d = new Date(Date.now() + min * 60000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const order = async (win, stops) => {
+      const shop = mk('p', 35.3260, 25.1250, { pickup: { name: 'Demo Store', window: win, pkgs: 3 } });
+      const p = await page({ stops: stops || [shop, mk('a', 35.3375, 25.1430), mk('b', 35.3360, 25.1410), mk('c', 35.3300, 25.1320)], route: null, settings: settings({ serviceMin: 5 }) });
+      await p.click('#btnOptimize'); await p.waitForTimeout(300); await idle(p); await p.waitForTimeout(300);
+      const o = (await stored(p)).route.order.join(','), msg = await p.textContent('#toast');
+      expect(!p.errs.length, 'σφάλμα: ' + p.errs[0]); await p.ctx.close();
+      return { o, msg };
+    };
+    const soon = await order(`${hm(-60)}–${hm(6)}`), late = await order(`${hm(60)}–${hm(180)}`);
+    expect(soon.o === 'a,b,c,p', 'το μαγαζί που κλείνει σε λίγο άλλαξε τη σειρά: ' + soon.o);
+    expect(late.o === soon.o, 'το μαγαζί που ανοίγει αργότερα άλλαξε τη σειρά: ' + late.o);
+    expect(!/ωράριο/.test(soon.msg), 'ακόμα προειδοποιεί για ωράριο: ' + soon.msg);
+    // μία στάση κοντά ανατολικά, πολλές δυτικά: η κοντινή πρώτη
+    const near = await order('', [mk('w1', 35.3387, 25.1300), mk('w2', 35.3387, 25.1200), mk('w3', 35.3387, 25.1100), mk('e', 35.3387, 25.1500)]);
+    expect(near.o.startsWith('e,'), 'δεν πήγε πρώτα στην πιο κοντινή: ' + near.o);
   });
 
   await test('Αναφορά ημέρας: μετρά παραδομένα/αποτυχίες με λόγους και κείμενο για κοινοποίηση', async () => {

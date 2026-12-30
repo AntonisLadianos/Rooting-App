@@ -8,7 +8,7 @@
   // ?demo: άλλα κλειδιά αποθήκευσης, ώστε το demo να μην διαβάζει και να μην γράφει ΠΟΤΕ τα δεδομένα της δουλειάς (βλ. demo.js)
   const DEMO = /[?&]demo\b/.test(location.search);
   const STORE_KEY = DEMO ? 'rooting.demo.v1' : 'rooting.v1';
-  const APP_VERSION = '113';
+  const APP_VERSION = '114';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
   // iOS (εφαρμογή αρχικής οθόνης): μερικές φορές η σελίδα δεν φτάνει ως το κάτω άκρο της οθόνης.
@@ -2454,17 +2454,15 @@
     }
   }
 
-  // «13:45–15:45» -> [άνοιγμα, κλείσιμο] σε δευτερόλεπτα από τώρα (null αν δεν υπάρχει ή έχει περάσει)
-  function stopWindow(st) {
-    const w = st && st.pickup && st.pickup.window;
-    const m = w && w.match(/(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})/);
-    if (!m) return null;
-    const now = new Date(), at = (h, mi) => { const d = new Date(now); d.setHours(+h, +mi, 0, 0); return (d - now) / 1000; };
-    let o = at(m[1], m[2]), c = at(m[3], m[4]);
-    if (c <= o) c = o + 30 * 60; // π.χ. «15:45–15:45»: δίνουμε μισή ώρα
-    if (c < 0) return null;      // έχει ήδη κλείσει σήμερα
-    return [Math.max(0, o), c];
+  // (γ) Πρώτη πάει η πιο κοντινή (σε χρόνο οδήγησης) από εκεί που είσαι· οι υπόλοιπες στη γρηγορότερη συνολική σειρά.
+  //     Μετά το applyPrioMatrix: αν υπάρχουν «πρώτα», η πιο κοντινή διαλέγεται ανάμεσα σε αυτές.
+  const FIRST_PENALTY = 1e6;
+  function applyNearestFirst(D, nStops) {
+    let near = 1;
+    for (let i = 2; i <= nStops; i++) if (D[0][i] < D[0][near]) near = i;
+    for (let i = 1; i <= nStops; i++) if (i !== near) D[0][i] += FIRST_PENALTY;
   }
+
   async function optimize() {
     closeMapPopup();
     const todo = orderedStops().filter((s) => !s.done);
@@ -2502,12 +2500,10 @@
       applyWalkMatrix(D, points);
       const hasPrio = todo.some((x) => x.prio);
       if (hasPrio) applyPrioMatrix(D, points, todo.length);
-      // ωράρια (παραλαβές από κατάστημα): δευτερόλεπτα από τώρα
-      const windows = points.map((pt, i) => (i > 0 && i <= todo.length ? stopWindow(pt) : null));
-      const wopts = { windows, serviceSec: (S.settings.serviceMin || 0) * 60 };
-      let orderIdx = solveRoute(D, realMode, Object.assign({ timeLimitMs: todo.length > 40 ? 3000 : 1500 }, wopts));
-      orderIdx = pullForward(D, orderIdx, realMode, wopts); // «αφού περνάς, άφησέ την»
-      const late = lateStops(D, orderIdx, wopts).map((i) => points[i]);
+      applyNearestFirst(D, todo.length);
+      // τα ωράρια των καταστημάτων ΔΕΝ μετράνε στη σειρά (δεν ισχύουν πάντα): φαίνονται μόνο στην κάρτα της στάσης
+      let orderIdx = solveRoute(D, realMode, { timeLimitMs: todo.length > 40 ? 3000 : 1500 });
+      orderIdx = pullForward(D, orderIdx, realMode, { budget: 60 }); // «αφού περνάς, άφησέ την»
       let orderedTodo = orderIdx.map((i) => points[i]);
       // δικλείδα: αν παρ' όλα αυτά κάτι βγήκε εκτός ομάδας, το ταξινομούμε (σταθερά) ανά ομάδα
       if (hasPrio && orderedTodo.some((x, k) => k && prioGroup(x) < prioGroup(orderedTodo[k - 1]))) {
@@ -2545,7 +2541,7 @@
       };
       save(); render(); fitAll();
       busy(false);
-      toast(late.length ? `Προσοχή: ${late.map((x) => (x.pickup && x.pickup.name) || title(x).split(',')[0]).join(', ')} — δεν προλαβαίνεις το ωράριο` : (approxGeom ? 'Η διαδρομή υπολογίστηκε κατά προσέγγιση (πρόβλημα σύνδεσης με τον server δρομολόγησης).' : 'Η διαδρομή είναι έτοιμη!'));
+      toast(approxGeom ? 'Η διαδρομή υπολογίστηκε κατά προσέγγιση (πρόβλημα σύνδεσης με τον server δρομολόγησης).' : 'Η διαδρομή είναι έτοιμη!');
       approxTries = 0; retryApprox();
       setSheet('peek'); setTimeout(fitAll, 320);
     } catch (e) {

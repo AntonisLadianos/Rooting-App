@@ -19,7 +19,7 @@ A courier gets dozens of stops a day inside the company's app, which has no expo
 | ![Optimized route](docs/screenshots/route.png) | ![Navigation](docs/screenshots/navigation.png) | ![Reading delivery cards](docs/screenshots/reading.png) |
 
 - **Reads the list for you**, from screenshots or a screen recording. It extracts name, address, phone and parcel count, and counts a card seen in two images once.
-- **Finds the order** from real driving times, with pickup time windows, "first" and "last" stops, and a chosen end point.
+- **Finds the order** from real driving times, starting with the nearest stop, with "first" and "last" stops, and a chosen end point.
 - **Navigates inside the app**, turn by turn in Greek. It says which side of the street the stop is on and goes quiet during phone calls.
 - **Tracks the day**: delivered, or failed with a reason, even for one customer out of several at the same address.
 - **Remembers corrections**: move a pin once and that address is right next time.
@@ -34,7 +34,7 @@ Plain HTML, CSS and JavaScript, with no framework, build step or backend. It ins
 
 | File | Role |
 |---|---|
-| `solver.js` | Route order: exact for a few stops, otherwise iterated local search (2-opt, Or-opt, double-bridge) with time windows |
+| `solver.js` | Route order: exact for a few stops, otherwise iterated local search (2-opt, Or-opt, double-bridge) |
 | `ocr.js` | Turns recognised text into stops, removes duplicates and repairs common misreadings |
 | `video.js` | Tracks how the list scrolls in a recording and keeps only the frames needed to cover it |
 | `navigate.js` | Turn-by-turn navigation, rerouting and speech |
