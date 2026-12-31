@@ -59,17 +59,34 @@
     return out;
   }
 
+  /*
+   * Στάσεις που έβαλε ο χρήστης σε συγκεκριμένη θέση: opts.slots = { θέση: στάση }.
+   * Ο αλγόριθμος οργανώνει μόνο τις υπόλοιπες, αλλά το κόστος μετράει ολόκληρη τη διαδρομή.
+   */
+  function withSlots(free, slots) {
+    const out = [], n = free.length + Object.keys(slots).length;
+    for (let i = 0, k = 0; i < n; i++) out.push(slots[i] != null ? slots[i] : free[k++]);
+    return out;
+  }
+
   function solveRoute(D, mode, opts) {
     opts = opts || {};
+    const slots = opts.slots && Object.keys(opts.slots).length ? opts.slots : null;
+    if (!slots) return solveFree(D, mode, opts, null);
+    return withSlots(solveFree(D, mode, opts, slots), slots);
+  }
+  function solveFree(D, mode, opts, slots) {
     const timeLimit = opts.timeLimitMs || 1500;
     const n = D.length;
     const endIdx = mode === 'fixed' ? n - 1 : -1;
     const nodes = [];
-    for (let i = 1; i < n; i++) if (i !== endIdx) nodes.push(i);
+    const held = new Set(slots ? Object.values(slots) : []);
+    for (let i = 1; i < n; i++) if (i !== endIdx && !held.has(i)) nodes.push(i);
     const m = nodes.length;
     if (m <= 1) return nodes.slice();
 
-    const cost = makeCost(D, mode, opts);
+    const full = makeCost(D, mode, opts);
+    const cost = slots ? (p) => full(withSlots(p, slots)) : full;
 
     // Ακριβής λύση για λίγες στάσεις
     if (m <= 8) return bruteForce(nodes, cost);
@@ -195,6 +212,7 @@
     const eps = opts.eps == null ? 20 : opts.eps;
     const n = D.length, endIdx = mode === 'fixed' ? n - 1 : -1;
     const cost = makeCost(D, mode, opts);
+    const slots = Object.entries(opts.slots || {});
     let cur = order.slice();
     if (cur.length < 3) return cur;
     const base = cost(cur);
@@ -211,6 +229,7 @@
         const near = D[prev][cur[j]];
         if (near >= best.near) continue;
         const cand = cur.slice(0, i).concat([cur[j]], cur.slice(i, j), cur.slice(j + 1));
+        if (slots.some(([k, v]) => cand[k] !== v)) continue; // θα κουνούσε στάση που κλείδωσε ο χρήστης
         const d = cost(cand) - curCost;
         if (d <= eps && curCost + d - base <= budget) best = { d, cand, near };
       }

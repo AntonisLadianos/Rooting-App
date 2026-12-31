@@ -8,7 +8,7 @@
   // ?demo: άλλα κλειδιά αποθήκευσης, ώστε το demo να μην διαβάζει και να μην γράφει ΠΟΤΕ τα δεδομένα της δουλειάς (βλ. demo.js)
   const DEMO = /[?&]demo\b/.test(location.search);
   const STORE_KEY = DEMO ? 'rooting.demo.v1' : 'rooting.v1';
-  const APP_VERSION = '116';
+  const APP_VERSION = '117';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
   // iOS (εφαρμογή αρχικής οθόνης): μερικές φορές η σελίδα δεν φτάνει ως το κάτω άκρο της οθόνης.
@@ -746,7 +746,11 @@
   $('doneSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('doneSearch').blur(); } });
   $('doneSearchClear').onclick = () => { $('doneSearch').value = ''; applyDoneFilter(); $('doneSearch').focus(); };
 
+  let renderLater = false;
   function render() {
+    // όσο σέρνεις μια στάση η λίστα δεν ξαναχτίζεται (θα χανόταν από το δάχτυλο)
+    if (document.body.classList.contains('reordering')) { renderLater = true; return; }
+    renderLater = false;
     const list = orderedStops();
     const etas = computeEtas(list);
     const stopsEl = $('stops'), doneEl = $('doneStops'), failEl = $('failStops');
@@ -763,6 +767,7 @@
       if (s.failed) meta.push(`<b class="fail-reason">${ic('x')} ${esc(s.failReason || 'χωρίς λόγο')}</b>`);
       if (s.partial) meta.push(`<b class="fail-reason">${ic('x')} ${esc(failedPeople(s).map((p) => p.name).join(', '))}: ${esc(s.failReason || 'χωρίς λόγο')}</b>`);
       if (s.prio && !s.done) meta.push(`<b class="prio-badge">${s.prio === 'first' ? 'πρώτα' : 'τελευταία'}</b>`);
+      if (s.pin && !s.done) meta.push(`<b class="pin-badge">${ic('pin')} ${s.pin === 'end' ? 'στο τέλος, από εσένα' : 'θέση από εσένα'}</b>`);
       if (s.exact === false && !s.done) meta.push(`<b class="approx">${ic('alert')} κατά προσέγγιση</b>`);
       if (s.pkgs > 1) meta.push(`<b class="pkg-inline">${ic('package')} ${pkgsText(s.pkgs)}</b>`);
       if (whoText(s)) meta.push(`${ic(s.hub || s.pickup || s.store ? 'home' : 'user')} ${esc(whoText(s))}`);
@@ -975,6 +980,7 @@
   // Τα υπόλοιπα (αναίρεση, «Λάθος στίγμα», σημείωση, κοντινές στάσεις) ανοίγουν με το βελάκι ή σύροντας προς τα πάνω.
   function setNavMore(open) {
     document.querySelector('.nav-bottom').classList.toggle('open', open);
+    $('nav').classList.toggle('more', open); // ανοιχτό κάτω: μικραίνει η πράσινη κάρτα πάνω
     $('navMore').setAttribute('aria-expanded', String(open));
   }
   $('navMore').onclick = () => setNavMore(!document.querySelector('.nav-bottom').classList.contains('open'));
@@ -998,7 +1004,10 @@
       if (mv && mv.kind === 'leaflet') mv.raw.invalidateSize({ animate: false });
       if (window.RootingNav) RootingNav.refollow();
     };
-    if (window.ResizeObserver) new ResizeObserver(fit).observe(nb);
+    if (window.ResizeObserver) {
+      new ResizeObserver(fit).observe(nb);
+      new ResizeObserver(() => { if (window.RootingNav && !RootingNav.arrived()) RootingNav.refollow(); }).observe(document.querySelector('.nav-top'));
+    }
   })();
 
   // κλείνει την καρτέλα στάσης που μπορεί να έχει μείνει ανοιχτή πάνω στον χάρτη
@@ -1140,6 +1149,7 @@
     if (undoable) offerUndo(val ? `✓ Παραδόθηκε: ${title(s).split(',')[0]}` : 'Η στάση επανήλθε στο δρομολόγιο');
     const wasFailed = !!s.failed || !!s.partial;
     s.done = val; s.doneAt = val ? Date.now() : null; s.failed = false; delete s.failReason;
+    if (!val && s.pin === 1) delete s.pin; // επανήλθε: η παλιά θέση δεν ισχύει πια
     delete s.partial; (s.people || []).forEach((p) => { delete p.failed; });
     if (wasFailed) hideFailReason();
     S.lastDone = val ? { id: s.id, at: Date.now(), failed: false } : null;
@@ -1331,21 +1341,22 @@
       const rows = [...list.children];
       const from = rows.indexOf(li);
       const rects = rows.map((r) => r.getBoundingClientRect());
-      const step = rows.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
-      const y0 = e.clientY, sc0 = body.scrollTop;
+      const step = rects[from].height + (rows.length > 1 ? rects[1].top - rects[0].bottom : 0);
+      const y0 = e.clientY, top0 = list.getBoundingClientRect().top;
+      const shift = () => top0 - list.getBoundingClientRect().top; // πόσο ανέβηκε η λίστα (κύλιση ή/και άνοιγμα της κάρτας)
       let to = from, lastY = e.clientY, raf = null;
       li.classList.add('dragging');
       document.body.classList.add('reordering');
       try { h.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       if (navigator.vibrate) navigator.vibrate(10);
       const paint = () => {
-        const dy = lastY - y0 + (body.scrollTop - sc0);
+        const sh = shift(), dy = lastY - y0 + sh;
         li.style.transform = `translateY(${dy}px)`;
-        const center = rects[from].top + rects[from].height / 2 + dy - (body.scrollTop - sc0);
+        const center = rects[from].top + rects[from].height / 2 + dy - sh;
         to = from;
         rects.forEach((r, j) => {
           if (j === from) return;
-          const mid = r.top - (body.scrollTop - sc0) + r.height / 2;
+          const mid = r.top - sh + r.height / 2;
           if (j > from && center > mid) to = Math.max(to, j);
           if (j < from && center < mid) to = Math.min(to, j);
         });
@@ -1356,8 +1367,18 @@
       };
       // κοντά στις άκρες της κάρτας: κύλιση μόνη της
       const tick = () => {
-        const br = body.getBoundingClientRect();
-        if (lastY < br.top + 70) body.scrollTop -= 10; else if (lastY > br.bottom - 90) body.scrollTop += 10;
+        // Το κάτω άκρο είναι αυτό που ΦΑΙΝΕΤΑΙ: η κάρτα συνεχίζει κάτω από την οθόνη. Όσο πιο άκρη, τόσο πιο γρήγορα.
+        const top = body.getBoundingClientRect().top, bottom = window.innerHeight - barH();
+        const speed = (d) => 3 + Math.min(1, d / 80) * 13;
+        // μόνο προς τα εκεί που σέρνεις: αν την έπιασες ήδη στην άκρη, περιμένει να κουνηθείς
+        if (lastY < top + 80 && lastY < y0 - 6) body.scrollTop -= speed(top + 80 - lastY);
+        else if (lastY > bottom - 100 && lastY > y0 + 6 && list.getBoundingClientRect().bottom > bottom - 50) {
+          const v = speed(lastY - bottom + 100);
+          if (sheetState !== 'full' && !isLand()) { // πρώτα ανεβαίνει όλη η κάρτα, μετά κυλάει η λίστα
+            const y = Math.max(snapY('full'), sheetY - v);
+            if (y <= snapY('full')) setSheet('full', false); else applySheet(y, false);
+          } else body.scrollTop += v;
+        }
         paint();
         raf = requestAnimationFrame(tick);
       };
@@ -1370,12 +1391,22 @@
         rows.forEach((r) => { r.style.transform = ''; });
         li.classList.remove('dragging');
         const card = li.querySelector('.stop'); if (card) card.dataset.swiped = '1'; // να μην ανοίξει η στάση
+        if (sheetState !== 'full' && !isLand()) setSheet(sheetState); // είχε μισοανέβει η κάρτα
         if (to !== from) {
           const ids = rows.map((r) => r.dataset.id);
           const [m] = ids.splice(from, 1); ids.splice(to, 0, m);
+          // η θέση που διάλεξες μένει και στο «Από εδώ» / «Νέα σειρά»
+          const st = S.stops.find((x) => x.id === m), after = ids.slice(to + 1).map((id) => S.stops.find((x) => x.id === id));
+          if (st) {
+            st.pin = after.every((x) => x && x.pin === 'end') ? 'end' : 1; delete st.prio;
+            // όσες ήταν «στο τέλος» και πέρασε από κάτω τους ελεύθερη στάση, κρατούν απλώς τη θέση τους
+            let tail = true;
+            for (let k = ids.length - 1; k >= 0; k--) { const x = S.stops.find((q) => q.id === ids[k]); if (!x) continue; if (x.pin !== 'end') tail = false; else if (!tail) x.pin = 1; }
+          }
           setPendingOrder(ids);
+          toast(to === ids.length - 1 ? 'Θα μείνει τελευταία και στη νέα σειρά' : `Θα μείνει ${to + 1}η και στη νέα σειρά`);
           if (navigator.vibrate) navigator.vibrate(15);
-        }
+        } else if (renderLater) render();
       };
       h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
     });
@@ -1550,9 +1581,9 @@
       ${!s.done ? `<div class="field"><span>Θέση στη σειρά (ισχύει στην επόμενη βελτιστοποίηση)</span>
         <div class="mm-seg prio-seg" id="mPrio">
           <button data-p="first" class="${s.prio === 'first' ? 'on' : ''}">Πρώτα</button>
-          <button data-p="" class="${!s.prio ? 'on' : ''}">Κανονικά</button>
+          <button data-p="" class="${!s.prio && !s.pin ? 'on' : ''}">Κανονικά</button>
           <button data-p="last" class="${s.prio === 'last' ? 'on' : ''}">Τελευταία</button>
-        </div></div>` : ''}
+        </div>${s.pin ? '<p class="muted small" id="mPinInfo">Την έσυρες εσύ εδώ και κρατάει τη θέση της. Πάτα «Κανονικά» για να μπαίνει πάλι όπου συμφέρει.</p>' : ''}</div>` : ''}
       <label class="field"><span>Σημείωση διεύθυνσης (τη θυμάμαι και τις επόμενες φορές)</span><input id="mPlaceNote" type="text" maxlength="200" value="${esc(placeNote(s))}" placeholder="π.χ. πίσω πόρτα, κουδούνι 2"></label>
       <label class="field"><span>Σημείωση μόνο για σήμερα</span><input id="mNote" type="text" value="${esc(s.note)}" placeholder="π.χ. θα είναι εκεί μετά τις 14:00"></label>
       <label class="field"><span>Τηλέφωνο</span><input id="mPhone" type="tel" value="${esc(s.phone)}" placeholder="69…"></label>
@@ -1578,6 +1609,8 @@
       };
       b.querySelectorAll('#mPrio button').forEach((bt) => { bt.onclick = () => {
         if (bt.dataset.p) s.prio = bt.dataset.p; else delete s.prio;
+        delete s.pin;
+        const pi = b.querySelector('#mPinInfo'); if (pi) pi.remove();
         save(); render();
         b.querySelectorAll('#mPrio button').forEach((x) => x.classList.toggle('on', x === bt));
         if (S.route) toast('Πάτα «Νέα σειρά» (ή «Από εδώ») για να ισχύσει');
@@ -2563,10 +2596,27 @@
 
   // (γ) Πρώτη πάει η πιο κοντινή (σε χρόνο οδήγησης) από εκεί που είσαι· οι υπόλοιπες στη γρηγορότερη συνολική σειρά.
   //     Μετά το applyPrioMatrix: αν υπάρχουν «πρώτα», η πιο κοντινή διαλέγεται ανάμεσα σε αυτές.
+  // (δ) Στάσεις που έσυρε ο χρήστης στη λίστα (s.pin): κρατούν τη θέση τους και οργανώνονται μόνο οι υπόλοιπες.
+  //     'end' = την άφησε στο τέλος: μένει στο τέλος ακόμα κι αν προστεθούν νέες στάσεις.
+  function pinnedSlots(todo) { // { θέση (από 0): δείκτης στάσης στον πίνακα (από 1) }
+    const slots = {}, n = todo.length;
+    const tail = todo.map((x, i) => i).filter((i) => todo[i].pin === 'end');
+    tail.forEach((i, k) => { slots[n - tail.length + k] = i + 1; });
+    todo.forEach((x, i) => {
+      if (!x.pin || x.pin === 'end') return;
+      let at = i;
+      while (at > 0 && slots[at] != null) at--;
+      if (slots[at] == null) slots[at] = i + 1;
+    });
+    return slots;
+  }
   const FIRST_PENALTY = 1e6;
-  function applyNearestFirst(D, nStops) {
-    let near = 1;
-    for (let i = 2; i <= nStops; i++) if (D[0][i] < D[0][near]) near = i;
+  function applyNearestFirst(D, nStops, slots) {
+    if (slots[0] != null) return; // την πρώτη την έχει βάλει ο χρήστης
+    const held = new Set(Object.values(slots));
+    let near = 0;
+    for (let i = 1; i <= nStops; i++) if (!held.has(i) && (!near || D[0][i] < D[0][near])) near = i;
+    if (!near) return;
     for (let i = 1; i <= nStops; i++) if (i !== near) D[0][i] += FIRST_PENALTY;
   }
 
@@ -2607,14 +2657,16 @@
       applyWalkMatrix(D, points);
       const hasPrio = todo.some((x) => x.prio);
       if (hasPrio) applyPrioMatrix(D, points, todo.length);
-      applyNearestFirst(D, todo.length);
+      const slots = pinnedSlots(todo);
+      applyNearestFirst(D, todo.length, slots);
       // τα ωράρια των καταστημάτων ΔΕΝ μετράνε στη σειρά (δεν ισχύουν πάντα): φαίνονται μόνο στην κάρτα της στάσης
-      let orderIdx = solveRoute(D, realMode, { timeLimitMs: todo.length > 40 ? 3000 : 1500 });
-      orderIdx = pullForward(D, orderIdx, realMode, { budget: 60 }); // «αφού περνάς, άφησέ την»
+      let orderIdx = solveRoute(D, realMode, { slots, timeLimitMs: todo.length > 40 ? 3000 : 1500 });
+      orderIdx = pullForward(D, orderIdx, realMode, { slots, budget: 60 }); // «αφού περνάς, άφησέ την»
       let orderedTodo = orderIdx.map((i) => points[i]);
       // δικλείδα: αν παρ' όλα αυτά κάτι βγήκε εκτός ομάδας, το ταξινομούμε (σταθερά) ανά ομάδα
-      if (hasPrio && orderedTodo.some((x, k) => k && prioGroup(x) < prioGroup(orderedTodo[k - 1]))) {
-        orderedTodo = orderedTodo.map((x, k) => ({ x, k })).sort((a, b) => (prioGroup(a.x) - prioGroup(b.x)) || (a.k - b.k)).map((o) => o.x);
+      if (hasPrio) {
+        const free = orderedTodo.filter((x) => !x.pin).map((x, k) => ({ x, k })).sort((a, b) => (prioGroup(a.x) - prioGroup(b.x)) || (a.k - b.k)).map((o) => o.x);
+        orderedTodo = orderedTodo.map((x) => (x.pin ? x : free.shift()));
       }
 
       const seq = [origin, ...orderedTodo];

@@ -462,6 +462,20 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
+  await test('Πλοήγηση: δρόμος με πολλά ονόματα — μικρή κάρτα, και το στίγμα φαίνεται με ανοιχτό το κάτω μέρος', async () => {
+    const p = await page({ stops: STOPS().map((x) => Object.assign(x, { note: '1 πακέτο για παραλαβή', people: [{ name: 'Demo Store (ΔΟΚΙΜΑΚΗΣ)', phone: '6900000001', pkgs: 1 }] })), route: ROUTE(['a', 'b', 'c']), settings: settings() });
+    await p.click('#btnNavNext'); await p.waitForTimeout(1500);
+    const tidy = await p.evaluate(() => ['Στρίψτε αριστερά προς Παλαιά ΕΟ Δοκιμής/Παλαιά Εθνική Οδός 90/Παλαια Εθνική Οδ. Δοκιμής - Τεστ', 'Στρίψτε δεξιά στην Δοκιμής/ΕΟ90 προς Τεστ', 'Στρίψε δεξιά στην Δοκιμής'].map(RootingNav._tidy));
+    expect(JSON.stringify(tidy) === JSON.stringify(['Στρίψτε αριστερά προς Παλαιά ΕΟ Δοκιμής', 'Στρίψτε δεξιά στην Δοκιμής προς Τεστ', 'Στρίψε δεξιά στην Δοκιμής']), 'λάθος σύντμηση: ' + tidy.join(' | '));
+    // το χειρότερο: τεράστιο κείμενο στην κάρτα
+    const long = 'Στρίψτε αριστερά προς Παλαιά Εθνική Οδός Δοκιμής Δοκιμαστικής Διαδρομής και μετά ξανά στην ίδια Παλαιά Εθνική Οδός Δοκιμής Δοκιμαστικής';
+    await p.click('#navMore');
+    await p.evaluate((x) => { document.getElementById('navText').textContent = x; document.getElementById('navThen').textContent = 'Μετά: ' + x; }, long); await p.waitForTimeout(400);
+    const r = await p.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(), m = q('.me-cone-icon'); return { y: m.top + m.height / 2, top: q('.nav-top').bottom, bot: q('.nav-bottom').top, h: innerHeight }; });
+    expect(r.top < r.h * 0.25 && r.y > r.top + 12 && r.y < r.bot - 12, 'κρύφτηκε: ' + JSON.stringify(r));
+    return p;
+  });
+
   await test('Πλοήγηση στο πλάι: ο χάρτης δεν κρύβεται από τη στήλη και τα κουμπιά χωράνε', async () => {
     const p = await page({ stops: STOPS().map((x) => Object.assign(x, { note: '11 πακέτα για παραλαβή', people: [{ name: 'Demo Store (ΔΟΚΙΜΑΚΗΣ ΔΟΚΙΜΑΣΤΙΚΟΣ ΔΟΚΙΜΙΟΣ)', phone: '6900000001', pkgs: 1 }] })), route: ROUTE(['a', 'b', 'c']), settings: settings() }, 'iPhone SE landscape');
     await p.click('#btnNavNext'); await p.waitForTimeout(2000);
@@ -522,7 +536,56 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     await p.mouse.up(); await p.waitForTimeout(400);
     const o = (await stored(p)).route.order;
     expect(o.join('') === 'adbc', 'λάθος σειρά: ' + o.join(''));
+    expect((await stored(p)).stops.find((x) => x.id === 'd').pin === 1, 'δεν κλείδωσε η θέση');
     expect((await p.$eval('#modal', (e) => e.classList.contains('hidden'))), 'άνοιξε η στάση μετά το σύρσιμο');
+    return p;
+  });
+
+  for (const state of ['half', 'full']) await test('Σύρσιμο: στο κάτω άκρο η λίστα κυλάει μόνη της ως το τέλος και πίσω στην αρχή (' + state + ')', async () => {
+    const st = Array.from({ length: 30 }, (_, i) => mk('s' + i, 35.30 + i * 0.001, 25.12));
+    const p = await page({ stops: st, route: ROUTE(st.map((x) => x.id)), settings: settings() });
+    for (let k = 0; k < (state === 'half' ? 1 : 2); k++) { await p.click('#sheetHandle'); await p.waitForTimeout(450); }
+    if (state === 'half') await p.evaluate(() => { const l = document.getElementById('stops'); document.getElementById('sheetBody').scrollTop = l.offsetTop - 80; });
+    else await p.evaluate(() => { document.getElementById('stops').scrollIntoView(); });
+    await p.waitForTimeout(200);
+    const grab = (id) => p.$eval(`#stops li[data-id="${id}"] .drag-h`, (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    const vh = p.viewportSize().height;
+    let [x, y] = await grab('s1');
+    expect(y < vh - 60, 'η λαβή δεν φαίνεται στην αρχή: ' + y);
+    // μία κίνηση κάτω, κρατάς ακίνητο στην άκρη — χωρίς να αφήσεις
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, vh - 25, { steps: 6 });
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await p.waitForTimeout(5000);
+    const vis = await p.evaluate(() => { const r = document.querySelector('.stop-row.dragging').getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+    expect(vis, 'η στάση έφυγε από το δάχτυλο');
+    await p.mouse.up(); await p.waitForTimeout(500);
+    let o = (await stored(p)).route.order;
+    expect(o[29] === 's1', 'δεν έφτασε στο τέλος, μπήκε στη θέση ' + (o.indexOf('s1') + 1));
+    [x, y] = await grab('s1'); const hit = await p.evaluate(([a, b]) => { const e = document.elementFromPoint(a, b); return e ? (e.closest('.drag-h') ? 'ok' : e.id || e.className) : 'εκτός'; }, [x, y]);
+    expect(hit === 'ok', 'μετά το άφημα η στάση δεν πιάνεται: ' + hit + ' y=' + Math.round(y) + '/' + vh);
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, 90, { steps: 6 }); await p.waitForTimeout(5000); await p.mouse.up(); await p.waitForTimeout(400);
+    o = (await stored(p)).route.order;
+    expect(o[0] === 's1', 'δεν γύρισε στην αρχή, μπήκε στη θέση ' + (o.indexOf('s1') + 1));
+    return p;
+  });
+
+  await test('Σειρά: ό,τι έσυρες κρατάει τη θέση του στο «Από εδώ», οι υπόλοιπες οργανώνονται, και «Κανονικά» το ελευθερώνει', async () => {
+    // στη σειρά πάνω σε έναν δρόμο από το σημείο που είσαι (35.3387, 25.1442) προς τα δυτικά
+    const st = ['d', 'n', 'b', 'x', 'a', 'c'].map((id) => mk(id, 35.3387, { n: 25.1435, a: 25.1400, b: 25.1360, c: 25.1320, d: 25.1280, x: 25.1240 }[id]));
+    st[1].pin = 'end';  // την πιο κοντινή την άφησε στο τέλος — και μετά προστέθηκαν κι άλλες από κάτω
+    st[3].pin = 1;      // η πιο μακρινή, 4η με το χέρι
+    const p = await page({ stops: st, route: ROUTE(st.map((x) => x.id)), settings: settings() });
+    const run = async () => { await p.evaluate(() => document.getElementById('btnReopt').click()); await p.waitForTimeout(300); await idle(p); await p.waitForTimeout(400); return (await stored(p)).route.order.join(''); };
+    let o = await run();
+    expect(o[5] === 'n' && o[3] === 'x', 'δεν κράτησε τις θέσεις: ' + o);
+    expect(o === 'abcxdn', 'οι υπόλοιπες δεν οργανώθηκαν σωστά: ' + o);
+    expect(await p.$$eval('#stops .pin-badge', (a) => a.length) === 2, 'δεν φαίνεται ποιες έβαλες εσύ');
+    expect(await run() === o, 'με δεύτερο πάτημα άλλαξε');
+    for (const id of ['n', 'x']) {
+      await p.evaluate((i) => document.querySelector(`#stops li[data-id="${i}"] .stop`).click(), id); await p.waitForSelector('#mPinInfo');
+      await p.click('#mPrio [data-p=""]'); await p.evaluate(() => document.querySelector('#modal [data-close]').click());
+    }
+    o = await run(); expect(o === 'nabcdx', 'δεν ελευθερώθηκαν: ' + o);
     return p;
   });
 

@@ -23,6 +23,19 @@
     return { lat: lat2 / r, lng: lng2 / r };
   }
 
+  // Ο ελεύθερος χώρος του χάρτη στην πλοήγηση: κάτω από την πράσινη κάρτα και πάνω από το κάτω μέρος
+  function freeBand(el) {
+    const box = el.getBoundingClientRect(), card = document.querySelector('.nav-top'), cr = card && card.getBoundingClientRect();
+    const h = box.height, bottom = h - 20;
+    return { h, bottom, top: cr && cr.height ? Math.min(h * 0.7, Math.max(0, cr.bottom - box.top)) : 0 };
+  }
+  // Πόσα μέτρα μπροστά κοιτάει η κάμερα της Google ώστε το στίγμα να πέσει στο ύψος y του χάρτη.
+  // Με κλίση, τα pixel κάτω από το κέντρο είναι πιο «κοντά» στην κάμερα (προοπτική, οπτικό πεδίο ~25°).
+  function metersFor(y, h, lat, zoom, tilt) {
+    const d = y - h / 2, t = tilt * Math.PI / 180, mpp = 156543.034 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
+    return d / (Math.cos(t) + d * Math.sin(t) / (2.25 * h)) * mpp;
+  }
+
   function pinEl(text, cls) {
     const d = document.createElement('div');
     d.className = 'pin ' + (cls || '');
@@ -80,12 +93,19 @@
       kind: 'google', scheme: scheme || 'FOLLOW_SYSTEM', canRotate: true, canTraffic: true, canSatellite: true, raw: map,
       setSatellite(on) { map.setMapTypeId(on ? 'hybrid' : 'roadmap'); },
       // flat = «απλός χάρτης»: από πάνω, χωρίς κλίση/3D κτίρια (λιγότερη μπαταρία)
-      follow(p, heading, flat) { anim++; map.moveCamera({ center: ahead(p, heading, flat ? 45 : 70), heading: heading || 0, tilt: flat ? 0 : 50, zoom: flat ? 17 : 17.5 }); },
+      follow(p, heading, flat) {
+        anim++;
+        const zoom = flat ? 17 : 17.5, tilt = flat ? 0 : 50, b = freeBand(el);
+        const y = b.top + (b.bottom - b.top) * 0.6; // λίγο κάτω από τη μέση του ελεύθερου χώρου: φαίνεται ο δρόμος μπροστά
+        map.moveCamera({ center: b.h ? ahead(p, heading, metersFor(y, b.h, p.lat, zoom, tilt)) : p, heading: heading || 0, tilt, zoom });
+      },
       // ομαλό ζουμ πάνω σε ένα σημείο (π.χ. άφιξη στον προορισμό)
       focusOn(p, heading, zoom, flat) {
         const my = ++anim, ms = 1400, t0 = performance.now();
         const c0 = map.getCenter(), z0 = map.getZoom() || 17, ti0 = map.getTilt() || 0, h0 = map.getHeading() || 0;
         const h1 = heading == null ? h0 : heading;
+        const b = freeBand(el);
+        if (b.h) p = ahead(p, h1, metersFor((b.top + b.bottom) / 2, b.h, p.lat, zoom || 19.8, flat ? 0 : 45)); // ο προορισμός στη μέση όσου φαίνεται
         const dh = ((h1 - h0 + 540) % 360) - 180;
         const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
         const step = (now) => {
@@ -232,9 +252,7 @@
       // Το στίγμα μένει πάντα στον ελεύθερο χώρο: κάτω από την πράσινη κάρτα και πάνω από το κάτω μέρος,
       // λίγο πίσω από τη μέση ώστε να φαίνεται ο δρόμος μπροστά. (η ομαλή κίνηση γίνεται στο navigate.js)
       follow(p, heading) {
-        const z = 17, size = map.getSize(), card = document.querySelector('.nav-top'), box = map.getContainer().getBoundingClientRect();
-        const cr = card && card.getBoundingClientRect();
-        const top = cr && cr.height ? Math.min(size.y * 0.7, Math.max(0, cr.bottom - box.top)) : 0, bottom = size.y - 20;
+        const z = 17, size = map.getSize(), { top, bottom } = freeBand(map.getContainer());
         const back = Math.max(0, Math.min(62, (bottom - top) / 2 - 34)), a = (heading || 0) * Math.PI / 180;
         const me = map.project([p.lat, p.lng], z);
         map.setView(map.unproject([me.x + Math.sin(a) * back, me.y - ((top + bottom) / 2 + Math.cos(a) * back - size.y / 2)], z), z, { animate: false });

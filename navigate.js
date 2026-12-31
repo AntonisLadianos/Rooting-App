@@ -306,6 +306,8 @@
   function tidyInstr(t) {
     return String(t || '')
       .replace(/([A-Za-zΑ-Ωα-ωά-ώΆ-Ώϊϋΐΰ]+)\(([A-Za-zα-ωά-ώ]{1,3})\)/g, '$1$2')
+      // «Παλαιά ΕΟ Αγίου Νικολάου/Παλαιά Εθνική Οδός 90/…»: ο ίδιος δρόμος με πολλά ονόματα — κρατάμε το πρώτο
+      .replace(/\s*\/.*?(?=\s+(?:προς|με κατεύθυνση)\s|$)/g, '')
       .replace(/^Στροφή (?=αριστερά|δεξιά|ελαφρώς|απότομα)/, 'Στρίψε ')
       .replace(/\s+/g, ' ').trim();
   }
@@ -677,6 +679,7 @@
   global.RootingNav = {
     // άλλαξε το μέγεθος του χάρτη: ξαναβάλε το στίγμα στη θέση του (εκτός αν τον έχει μετακινήσει ο χρήστης)
     refollow: () => { if (cur && cur.mv && !cur.free) recenter(); },
+    _tidy: tidyInstr,
     start, stop, toggleMute, active: () => !!cur, arrived: () => !!(cur && cur.arrived),
     _setLastHeading: (deg) => { lastHead = deg == null ? null : { deg, at: Date.now() }; },
     googleRoute, _buildGoogleRoute: buildGoogleRoute, _decodePolyline: decodePolyline,

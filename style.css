@@ -899,3 +899,11 @@ body.navigating .demo-bar { z-index: 1050; top: calc(env(safe-area-inset-top, 0p
   .nav-bottom .nav-info small { display: none; }
   .nav-bottom .nav-btns { position: sticky; bottom: -10px; background: var(--bg); padding: 6px 0; }
 }
+/* πράσινη κάρτα οδηγιών: ποτέ τόσο ψηλή που να κρύβει τον χάρτη */
+.nav-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nav-then { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav.more .nav-text { -webkit-line-clamp: 2; }
+.nav.more .nav-then { display: none; }
+.pin-badge { color: var(--primary, #2563eb); }
+.pin-badge .ic { width: 14px; height: 14px; vertical-align: -2px; }
+.toast:not(.with-btn) { pointer-events: none; } /* απλό μήνυμα: δεν εμποδίζει ό,τι είναι από κάτω */
