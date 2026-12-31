@@ -8,7 +8,7 @@
   // ?demo: άλλα κλειδιά αποθήκευσης, ώστε το demo να μην διαβάζει και να μην γράφει ΠΟΤΕ τα δεδομένα της δουλειάς (βλ. demo.js)
   const DEMO = /[?&]demo\b/.test(location.search);
   const STORE_KEY = DEMO ? 'rooting.demo.v1' : 'rooting.v1';
-  const APP_VERSION = '117';
+  const APP_VERSION = '118';
   const MAX_MATRIX = 100; // όριο του δημόσιου OSRM server
 
   // iOS (εφαρμογή αρχικής οθόνης): μερικές φορές η σελίδα δεν φτάνει ως το κάτω άκρο της οθόνης.
@@ -174,11 +174,11 @@
     let lastErr = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        const r = await fetch(url);
+        const r = await RootingGeo.fetchT(url, null, 8000);
         if (r.ok) { photonTrouble = Math.max(0, photonTrouble - 1); return (await r.json()).features || []; }
         lastErr = new Error('photon ' + r.status);
         if (r.status < 500 && r.status !== 429) break;
-      } catch (e) { lastErr = e; }
+      } catch (e) { lastErr = e; if (e.name === 'AbortError' && attempt) break; } // δεν απαντά: όχι πέντε φορές αναμονή
       photonTrouble++;
       await new Promise((res) => setTimeout(res, 1000 * (attempt + 1)));
     }
@@ -203,7 +203,7 @@
       if (ranked.length) return ranked.slice(0, limit || 6).map((x) => toResult(x.f, q, x));
     } catch (e) { /* fallback */ }
     const url = `${NOMINATIM}/search?format=jsonv2&addressdetails=0&accept-language=el&limit=${limit || 6}&q=${encodeURIComponent(q)}`;
-    const r = await fetch(url);
+    const r = await RootingGeo.fetchT(url, null, 10000);
     if (!r.ok) throw new Error('Σφάλμα αναζήτησης');
     const j = await r.json();
     return j.map((x) => ({ label: x.display_name.split(',').slice(0, 4).join(','), lat: +x.lat, lng: +x.lon, exact: false, query: q }));
@@ -483,7 +483,7 @@
 
   async function reverseGeocode(lat, lng) {
     try {
-      const r = await fetch(`${PHOTON}/reverse?lat=${lat}&lon=${lng}&limit=1`);
+      const r = await RootingGeo.fetchT(`${PHOTON}/reverse?lat=${lat}&lon=${lng}&limit=1`, null, 8000);
       const j = await r.json();
       if (j.features && j.features[0]) return photonLabel(j.features[0]);
     } catch (e) { /* ignore */ }
@@ -2525,7 +2525,7 @@
 
   async function fetchJson(url, ms) {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), ms || 20000);
+    const t = setTimeout(() => ctl.abort(), ms || 15000);
     try {
       const r = await fetch(url, { signal: ctl.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -2536,6 +2536,7 @@
   }
 
   async function getMatrix(points) {
+    let down = false;
     if (points.length <= MAX_MATRIX) {
       try {
         const coords = points.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
@@ -2543,11 +2544,11 @@
         // αντικατάσταση null (μη προσβάσιμα) με εκτίμηση
         const D = j.durations.map((row, i) => row.map((v, k) => v == null ? haversine(points[i], points[k]) / 8 : v));
         return { D, approx: false };
-      } catch (e) { console.warn('OSRM table', e); }
+      } catch (e) { down = true; console.warn('OSRM table', e); }
     }
     // Εκτίμηση με ευθεία απόσταση (~30 χλμ/ώρα αστικά, συντελεστής δρόμου 1.3)
     const D = points.map((a) => points.map((b) => haversine(a, b) * 1.3 / 8.3));
-    return { D, approx: true };
+    return { D, approx: true, down };
   }
 
   async function getRouteGeometry(seq) {
@@ -2651,7 +2652,7 @@
       const realMode = (mode === 'cycle' && resumed && S.start) ? 'fixed' : mode;
 
       busy(true, `Υπολογισμός αποστάσεων για ${todo.length} στάσεις…`);
-      const { D, approx } = await getMatrix(points);
+      const { D, approx, down } = await getMatrix(points);
       busy(true, 'Βρίσκω την καλύτερη σειρά…');
       await new Promise((r) => setTimeout(r, 30));
       applyWalkMatrix(D, points);
@@ -2676,6 +2677,7 @@
       let geometry = null, legs = null, approxGeom = approx;
       busy(true, 'Σχεδιάζω τη διαδρομή…');
       try {
+        if (down) throw new Error('OSRM'); // μόλις δεν απάντησε: δεν περιμένουμε δεύτερη φορά, ξαναζητιέται μόνη της σε λίγο
         const g = await getRouteGeometry(seq);
         geometry = g.geometry; legs = applyWalkLegs(seq, g.legs);
       } catch (e) {
@@ -3091,9 +3093,33 @@
     return RootingNav.active() || !$('busy').classList.contains('hidden') || !$('modal').classList.contains('hidden') ||
       !!document.querySelector('.video-tap, .reason-bar:not(.hidden)') || !!(el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.value);
   }
+  // Είναι ολόκληρη η έκδοση v στη μνήμη; (ο service worker τα γράφει όλα μαζί ή τίποτα)
+  async function versionReady(v) {
+    for (let i = 0; i < 40; i++) {
+      if (await caches.has('rooting-v' + v)) {
+        const c = await caches.open('rooting-v' + v), keys = await c.keys();
+        const good = async () => { const r = await c.match('app.js'); return !!r && (await r.text()).includes(`APP_VERSION = '${v}'`); };
+        if (await good()) return true;
+        if (keys.length) { // το GitHub έδωσε ακόμα παλιό αρχείο: ξανακατεβάζουμε από πάνω, χωρίς να σβήσουμε τίποτα
+          for (const q of keys) { const r = await RootingGeo.fetchT(q.url, { cache: 'reload' }, 15000); if (r.ok) await c.put(q, r); }
+          return good();
+        }
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return false;
+  }
+  // ζητάμε από το κινητό να μη σβήνει μόνο του τα δεδομένα της εφαρμογής όταν λείπει χώρος
+  if (!DEMO && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  let updating = false;
   async function checkForUpdate() {
+    if (updating) return;
+    updating = true;
+    try { await checkForUpdate0(); } finally { updating = false; }
+  }
+  async function checkForUpdate0() {
     try {
-      const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      const r = await RootingGeo.fetchT('version.json?t=' + Date.now(), { cache: 'no-store' }, 10000);
       if (!r.ok) return;
       const v = String((await r.json()).version);
       if (v === APP_VERSION) return;
@@ -3102,12 +3128,15 @@
       let tried = null;
       try { tried = sessionStorage.getItem('rooting.updatedTo'); } catch (e) { /* ignore */ }
       if (tried === v) return; // ήδη προσπαθήσαμε σε αυτή τη συνεδρία — όχι ατέρμονες ανανεώσεις
-      try { sessionStorage.setItem('rooting.updatedTo', v); } catch (e) { /* ignore */ }
-      if (navigator.serviceWorker) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg) await reg.update().catch(() => {});
+      // Πρώτα κατεβαίνει ΟΛΟΚΛΗΡΗ η νέα έκδοση και μετά ανανεώνουμε. Αν χαθεί το σήμα στη μέση, μένει η παλιά και δουλεύει.
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      const later = (ms) => { clearTimeout(updateT); updateT = setTimeout(checkForUpdate, ms); };
+      if (reg) {
+        await reg.update().catch(() => {});
+        if (!(await versionReady(v))) { later(60000); return; }
       }
-      if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.filter((k) => !/^rooting-vendor/.test(k)).map((k) => caches.delete(k))); }
+      if (updateMustWait()) { later(20000); return; } // άρχισες κάτι όσο κατέβαινε
+      try { sessionStorage.setItem('rooting.updatedTo', v); } catch (e) { /* ignore */ }
       toast('Νέα έκδοση — ανανέωση…');
       setTimeout(() => location.reload(), 600);
     } catch (e) { /* χωρίς σύνδεση: συνεχίζουμε με ό,τι έχουμε */ }

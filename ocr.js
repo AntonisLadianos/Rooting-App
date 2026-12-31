@@ -128,10 +128,10 @@
   }
   async function visionRecognize(file, key) {
     const content = typeof file === 'string' ? file : await toBase64(file);
-    const r = await fetch('https://vision.googleapis.com/v1/images:annotate?key=' + encodeURIComponent(key), {
+    const r = await global.RootingGeo.fetchT('https://vision.googleapis.com/v1/images:annotate?key=' + encodeURIComponent(key), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ requests: [{ image: { content }, features: [{ type: 'DOCUMENT_TEXT_DETECTION' }], imageContext: { languageHints: ['el', 'en'] } }] })
-    });
+    }, 40000);
     const j = await r.json().catch(() => ({}));
     const err = (j.error && j.error.message) || (j.responses && j.responses[0] && j.responses[0].error && j.responses[0].error.message);
     if (!r.ok || err) throw new Error(err || ('HTTP ' + r.status));

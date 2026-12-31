@@ -169,7 +169,15 @@
     return p || '';
   }
 
-  const api = { norm, parseQuery, scoreFeature, pickBest, distKm, googleMatches, areaText };
+  // fetch με όριο χρόνου (καλύπτει και το κατέβασμα της απάντησης): με κακό σήμα μια αίτηση μπορεί να μην
+  // απαντήσει ΠΟΤΕ, και τότε θα έμενε κολλημένη η οθόνη ή η πλοήγηση αντί να πάμε στην εναλλακτική
+  function fetchT(url, opts, ms) {
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), ms || 10000);
+    return fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
+  }
+
+  const api = { fetchT, norm, parseQuery, scoreFeature, pickBest, distKm, googleMatches, areaText };
   global.RootingGeo = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

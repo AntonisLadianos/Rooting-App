@@ -365,10 +365,10 @@
   const G_FIELDS = 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters,routes.legs.steps.polyline.encodedPolyline';
   async function googleRoute(from, to, key, heading) {
     const ll = (p, h) => ({ location: Object.assign({ latLng: { latitude: p.lat, longitude: p.lng } }, h != null ? { heading: Math.round(((h % 360) + 360) % 360) } : {}) });
-    const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes?key=' + encodeURIComponent(key) + '&fields=' + encodeURIComponent(G_FIELDS), {
+    const r = await global.RootingGeo.fetchT('https://routes.googleapis.com/directions/v2:computeRoutes?key=' + encodeURIComponent(key) + '&fields=' + encodeURIComponent(G_FIELDS), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ origin: ll(from, heading), destination: ll(to), travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE', languageCode: 'el', units: 'METRIC' })
-    });
+    }, 8000);
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
     if (!j.routes || !j.routes[0]) throw new Error('Δεν βρέθηκε διαδρομή');
@@ -388,7 +388,7 @@
     let lastErr, useBear = !!withBear;
     for (let a = 0; a < 3; a++) {
       try {
-        const r = await fetch(useBear ? withBear : base);
+        const r = await global.RootingGeo.fetchT(useBear ? withBear : base, null, 10000);
         const j = await r.json();
         if (j.code === 'Ok' && j.routes && j.routes[0]) return buildRoute(j.routes[0]);
         lastErr = new Error(j.message || j.code);

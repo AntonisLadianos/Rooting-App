@@ -715,6 +715,47 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
     return p;
   });
 
+  await test('Ενημέρωση: αν χαθεί το σήμα στη μέση, η εφαρμογή ανοίγει κανονικά· με σήμα ενημερώνεται', async () => {
+    let ver = null, down = false, cut = false, stale = 0;
+    const srv = http.createServer((q, r) => {
+      const u = q.url.split('?')[0];
+      if (down || (cut && u.endsWith('/app.js'))) { q.socket.destroy(); return; }
+      const f = path.join(ROOT, u === '/' ? 'index.html' : u); if (!fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
+      let d = fs.readFileSync(f);
+      if (ver && /version\.json$|sw\.js$|\/app\.js$/.test(u) && !(u.endsWith('/app.js') && stale-- > 0)) d = String(d).replace(/("version": "|rooting-v|APP_VERSION = ')\d+/, '$1' + ver);
+      r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); r.end(d);
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const url = 'http://127.0.0.1:' + srv.address().port + '/', ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    try {
+      const p = await ctx.newPage(); p.ctx = ctx; p.errs = [];
+      await p.addInitScript((s) => { try { localStorage.setItem('rooting.v1', s); } catch (e) { /* ignore */ } }, JSON.stringify({ stops: STOPS(), route: null, settings: settings() }));
+      const now = () => p.evaluate(async () => (await (await fetch('app.js')).text()).match(/APP_VERSION = '(\d+)'/)[1]);
+      const check = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await p.goto(url); await p.waitForFunction(() => navigator.serviceWorker.controller); await p.waitForTimeout(500); const old = await now();
+      ver = '999'; cut = true; await check(); await p.waitForTimeout(2500); down = true; // κόβεται στη μέση του κατεβάσματος
+      await p.reload(); await p.waitForTimeout(600);
+      expect(await p.isVisible('#btnOptimize') && await now() === old, 'δεν ανοίγει με την παλιά έκδοση');
+      // ξανά σήμα, αλλά ο server δίνει την πρώτη φορά ακόμα το παλιό app.js
+      down = cut = false; stale = 1; const loaded = p.waitForEvent('load', { timeout: 25000 }); await check(); await loaded; await p.waitForTimeout(800);
+      expect(await now() === '999', 'δεν ενημερώθηκε: ' + await now());
+      down = true; await p.reload(); await p.waitForTimeout(600);
+      expect(await p.isVisible('#btnOptimize') && await now() === '999', 'η νέα έκδοση δεν ανοίγει χωρίς σήμα');
+      return p;
+    } finally { srv.close(); }
+  });
+
+  await test('Κακό σήμα: όταν ο server δεν απαντά ποτέ, η οθόνη ξεμπλοκάρει και βγάζει σειρά', async () => {
+    const p = await page({ stops: STOPS(), route: null, settings: settings() });
+    await p.ctx.route(/project-osrm/, () => {}); // αίτηση που μένει για πάντα στον αέρα
+    const err = await p.evaluate(() => RootingGeo.fetchT('https://router.project-osrm.org/x', null, 300).then(() => 'απάντησε', (e) => e.name));
+    expect(err === 'AbortError', 'το όριο χρόνου δεν δουλεύει: ' + err);
+    await p.click('#btnOptimize'); await p.waitForTimeout(300); await idle(p); await p.waitForTimeout(300);
+    const r = (await stored(p)).route;
+    expect(r && r.order.length === 3 && r.approx, 'δεν έβγαλε σειρά');
+    return p;
+  });
+
   await test('Ενημέρωση: περιμένει να τελειώσει η πλοήγηση ή το ανοιχτό παράθυρο, και μετά γίνεται', async () => {
     const p = await page({ stops: STOPS(), route: ROUTE(['a', 'b', 'c']), settings: settings() });
     let loads = 0; p.on('load', () => loads++);
